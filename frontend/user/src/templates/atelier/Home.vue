@@ -27,6 +27,7 @@
                   v-if="heroImage"
                   :key="heroImage"
                   :src="heroImage"
+                  :fetchpriority="currentBannerIndex === 0 ? 'high' : 'auto'"
                   alt=""
                   class="absolute inset-0 -z-20 h-full w-full object-cover"
                 />
@@ -168,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, ChevronRight } from 'lucide-vue-next'
@@ -181,7 +182,8 @@ import { usePageSeo } from '../../composables/usePageSeo'
 import { useAppStore } from '../../stores/app'
 import { useAnnouncement, type HomeAnnouncement } from '../../composables/useAnnouncement'
 import AtelierCatalog from './components/AtelierCatalog.vue'
-import AnnouncementModal from '../../components/AnnouncementModal.vue'
+
+const AnnouncementModal = defineAsyncComponent(() => import('../../components/AnnouncementModal.vue'))
 
 const { t } = useI18n()
 const { getLocalizedText } = useLocalized()
@@ -192,7 +194,8 @@ const { isListMode, blogEnabled, noticeEnabled } = useNavConfig()
 const { brandSiteName } = useFooterConfig()
 const latestSectionVisible = computed(() => blogEnabled.value || noticeEnabled.value)
 
-const posts = ref<any[]>([])
+const homePosts = route.meta.homeBootstrap?.posts
+const posts = ref<any[]>(homePosts ?? [])
 const { shouldShow } = useAnnouncement()
 const activeAnnouncement = ref<HomeAnnouncement | null>(null)
 const announcementVisible = ref(false)
@@ -236,7 +239,7 @@ const formatShortDate = (dateString: string) => {
 }
 
 const loadLatestPosts = async () => {
-  if (!latestSectionVisible.value) return
+  if (homePosts || !latestSectionVisible.value) return
   try {
     const params: Record<string, unknown> = { page: 1, page_size: 4 }
     if (blogEnabled.value && !noticeEnabled.value) params.type = 'blog'
@@ -256,11 +259,13 @@ const showAnnouncementIfNeeded = () => {
   }
 }
 
-onMounted(async () => {
+const initialize = async () => {
   await appStore.loadConfig()
-  await Promise.all([loadBanners(), loadLatestPosts()])
+  void loadBanners()
+  void loadLatestPosts()
   showAnnouncementIfNeeded()
-})
+}
+onMounted(initialize)
 
 onUnmounted(() => {
   stopHeroAutoPlay()

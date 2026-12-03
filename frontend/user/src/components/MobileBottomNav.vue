@@ -20,6 +20,7 @@
             {{ cartCount > 99 ? '99+' : cartCount }}
           </span>
         </div>
+        <ClipboardList v-else-if="item.icon === 'guest-orders'" class="w-5 h-5" aria-hidden="true" />
         <!-- Me -->
         <User v-else-if="item.icon === 'me'" class="w-5 h-5" />
         <span>{{ t(item.label) }}</span>
@@ -32,7 +33,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Home, LayoutGrid, ShoppingCart, User } from 'lucide-vue-next'
+import { ClipboardList, Home, LayoutGrid, ShoppingCart, User } from 'lucide-vue-next'
 import { useCartStore } from '../stores/cart'
 import { useUserAuthStore } from '../stores/userAuth'
 import { useAppStore } from '../stores/app'
@@ -47,11 +48,14 @@ const cartCount = computed(() => cartStore.totalItems)
 const isListMode = computed(() => appStore.config?.template_mode === 'list')
 
 const navItems = computed(() => {
+  const guestLookup = appStore.config?.guest_checkout_only === true && !userAuthStore.isAuthenticated
   const items = [
     { path: '/', icon: 'home', label: 'bottomNav.home' },
     ...(!isListMode.value ? [{ path: '/products', icon: 'products', label: 'bottomNav.products' }] : []),
     { path: '/cart', icon: 'cart', label: 'bottomNav.cart' },
-    { path: userAuthStore.isAuthenticated ? '/me' : '/auth/login', icon: 'me', label: 'bottomNav.me' },
+    guestLookup
+      ? { path: '/guest/orders', icon: 'guest-orders', label: 'bottomNav.orderLookup' }
+      : { path: userAuthStore.isAuthenticated ? '/me' : '/auth/login', icon: 'me', label: 'bottomNav.me' },
   ]
   return items
 })

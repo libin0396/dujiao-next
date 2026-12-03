@@ -36,11 +36,15 @@ export default defineConfig(({ mode }) => ({
   },
   esbuild: mode === 'production' ? { drop: ['console', 'debugger'] } : {},
   build: {
+    manifest: true,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-qrcode': ['qrcode'],
-          'vendor-vue-i18n': ['vue-i18n'],
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (id.includes('/node_modules/lucide-vue-next/')) return 'vendor-lucide'
+          if (id.includes('/node_modules/qrcode/')) return 'vendor-qrcode'
+          if (/\/node_modules\/(vue-i18n|@intlify)\//.test(id)) return 'vendor-vue-i18n'
+          if (/\/src\/utils\/(category|debounce|listScrollSignal|money)\.ts$/.test(id)) return 'catalog-utils'
         },
       },
     },

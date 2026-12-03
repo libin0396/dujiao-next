@@ -153,6 +153,68 @@ Chinese, and English. Do not hard-code user-facing strings on either side.
 
 ## Quick Start (Deploy)
 
+### Docker Compose with public IPv4 HTTPS
+
+`compose.yml` runs the app with PostgreSQL 16 and Redis 7. On a Linux host with
+public TCP ports 80 and 443 available, add `compose.https.yml` to run Caddy.
+Set `SHOP_PUBLIC_IP` to the public IPv4 address and `WEB_ADMIN_PATH` to the app's
+admin path with a leading slash and no trailing slash. Set the secrets required
+by `compose.yml` and `TRUSTED_PROXY_CIDR` to the proxy address seen by the app.
+Both services use `APP_PORT` for the app's localhost port, defaulting to `8080`.
+
+```bash
+docker compose -f compose.yml -f compose.https.yml config -q
+docker compose -f compose.yml -f compose.https.yml up -d --build
+```
+
+Keep the same Compose project name and `tls_data` volume across deployments for
+certificate renewal. Caddy blocks the admin UI and API on the public listener.
+Use an SSH tunnel to the app's localhost port for admin access. The public
+payment callback accepts POST.
+
+### Docker Compose behind Cloudflare
+
+Use `compose.cloudflare.yml` with `compose.yml`. Set `SHOP_PUBLIC_HOST` to the
+proxied hostname. Place its origin certificate and private key at `tls/origin.pem`
+and `tls/origin.key`, and the Cloudflare Authenticated Origin Pull CA certificate
+at `tls/cloudflare-origin-pull.pem`. Enable Full (strict) and Global Authenticated
+Origin Pulls in Cloudflare. Global Origin Pulls verify Cloudflare's network with
+a shared client certificate. Keep the origin private key on the server.
+
+Build the patched Caddy image for the Linux amd64 host before starting Compose.
+The lockfiles under `deploy/caddy` pin the security updates for Caddy v2.11.9.
+
+```bash
+caddy_build_dir=$(mktemp -d)
+(
+  trap 'rm -f -- "$caddy_build_dir/caddy" "$caddy_build_dir/Dockerfile"; rmdir -- "$caddy_build_dir"' EXIT
+  set -e
+  cp deploy/caddy/Dockerfile "$caddy_build_dir/"
+  cd deploy/caddy
+  GOTOOLCHAIN=go1.27.4 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
+    go build -buildvcs=false -mod=readonly -trimpath -tags nobadger,nomysql,nopgx \
+      -ldflags="-s -w" -o "$caddy_build_dir/caddy" .
+  docker build --platform linux/amd64 -t brindlepier-caddy:2.11.9-go1.27.4-eaac085d58b7 "$caddy_build_dir"
+)
+```
+
+```bash
+docker compose -f compose.yml -f compose.cloudflare.yml config -q
+docker compose -f compose.yml -f compose.cloudflare.yml up -d --build
+```
+
+The app container runs as `10001:10001`. Make `/app/uploads` and `/app/logs`
+writable by that UID and GID when reusing volumes from older images.
+
+The BrindlePier deployment uses `POSTGRES_APP_USER=dujiao_runtime` and a separate
+`POSTGRES_APP_PASSWORD`. The `dujiao` role remains available for maintenance and
+backups. When recovering onto a fresh cluster, restore the dump with
+`pg_restore --no-owner --no-acl --exit-on-error` as `dujiao`, then apply
+`deploy/postgres/provision-runtime.sql` with `psql`. Set the `runtime_password`
+variable through stdin to the password in the recovered configuration and start
+the app after the script succeeds. For a rollback, stop the app before running
+`deploy/postgres/rollback-runtime.sql` and restore the previous Compose credentials.
+
 ### Official one-click installer (Ubuntu / Debian)
 
 On a fresh Ubuntu 22.04+ or Debian 12+ server, download and run the official

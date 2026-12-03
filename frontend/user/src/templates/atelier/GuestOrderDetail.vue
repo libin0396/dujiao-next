@@ -40,6 +40,7 @@
       </div>
 
       <div v-else-if="viewState === 'detail' && order" class="space-y-5">
+        <GuestOrderHelp v-if="order.paid_at" />
         <section class="atelier-card rounded-[16px] bg-card p-5 md:p-6">
           <div class="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
@@ -107,6 +108,7 @@
 </template>
 
 <script setup lang="ts">
+import GuestOrderHelp from '../../components/checkout/GuestOrderHelp.vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronLeft } from 'lucide-vue-next'
 import { Alert, AlertDescription } from '@/components/ui/alert'

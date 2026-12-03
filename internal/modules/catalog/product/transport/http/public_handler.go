@@ -27,6 +27,9 @@ import (
 
 const publicRelatedPostsLimit = 6
 
+var errPublicProductPricerUnavailable = errors.New("public reseller product pricer unavailable")
+var errPublicDetailNotFound = errors.New("public detail not found")
+
 // PublicProductQueries 是公开商品列表/详情所需的最小用例接口。
 type PublicProductQueries interface {
 	ListPublicForTenant(tenant reseller.TenantContext, categoryID, search string, page, pageSize int) ([]productdomain.Product, int64, error)
@@ -111,28 +114,36 @@ func (h *PublicHandler) GetProducts(c *gin.Context) {
 	categoryID := c.Query("category_id")
 	search := strings.TrimSpace(c.Query("search"))
 	tenant := tenantFromRequest(c)
-
-	products, total, err := h.products.ListPublicForTenant(tenant, categoryID, search, page, pageSize)
+	products, pagination, err := h.ListPublic(tenant, categoryID, search, page, pageSize)
 	if err != nil {
+		if errors.Is(err, errPublicProductPricerUnavailable) {
+			ginutil.RespondError(c, response.CodeNotFound, "error.product_not_found", nil)
+			return
+		}
 		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
 		return
 	}
+	response.SuccessWithPage(c, products, pagination)
+}
+
+func (h *PublicHandler) ListPublic(tenant reseller.TenantContext, categoryID, search string, page, pageSize int) ([]productpresenter.Product, response.Pagination, error) {
+	products, total, err := h.products.ListPublicForTenant(tenant, categoryID, search, page, pageSize)
+	if err != nil {
+		return nil, response.Pagination{}, err
+	}
 
 	if err := h.products.ApplyAutoStockCounts(products); err != nil {
-		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
-		return
+		return nil, response.Pagination{}, err
 	}
 
 	var resellerBatch *reseller.DisplayPricingBatch
 	if isResellerTenant(tenant) {
 		if h.pricer == nil {
-			ginutil.RespondError(c, response.CodeNotFound, "error.product_not_found", nil)
-			return
+			return nil, response.Pagination{}, errPublicProductPricerUnavailable
 		}
 		resellerBatch, err = h.pricer.LoadDisplayPricingBatch(tenant, products)
 		if err != nil {
-			ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
-			return
+			return nil, response.Pagination{}, err
 		}
 	}
 
@@ -143,66 +154,70 @@ func (h *PublicHandler) GetProducts(c *gin.Context) {
 			if errors.Is(derr, productcontract.ErrResellerProductNotListed) {
 				continue
 			}
-			ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", derr)
-			return
+			return nil, response.Pagination{}, derr
 		}
 		decorated = append(decorated, item)
 	}
 
-	pagination := response.BuildPagination(page, pageSize, total)
-	response.SuccessWithPage(c, decorated, pagination)
+	return decorated, response.BuildPagination(page, pageSize, total), nil
 }
 
 // GetProductBySlug 根据 slug 获取商品详情
 func (h *PublicHandler) GetProductBySlug(c *gin.Context) {
 	slug := c.Param("slug")
 	tenant := tenantFromRequest(c)
-
-	product, err := h.products.GetPublicBySlugForTenant(tenant, slug)
+	product, err := h.ReadPublicDetail(c.Request.Context(), tenant, slug)
 	if err != nil {
-		if errors.Is(err, productcontract.ErrNotFound) {
+		if errors.Is(err, errPublicDetailNotFound) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.product_not_found", nil)
 			return
 		}
 		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
 		return
 	}
+	response.Success(c, product)
+}
+
+// ReadPublicDetail applies the same public visibility, stock, and pricing rules as the API.
+func (h *PublicHandler) ReadPublicDetail(ctx context.Context, tenant reseller.TenantContext, slug string) (productpresenter.Product, error) {
+	product, err := h.products.GetPublicBySlugForTenant(tenant, slug)
+	if err != nil {
+		if errors.Is(err, productcontract.ErrNotFound) {
+			return productpresenter.Product{}, errors.Join(errPublicDetailNotFound, err)
+		}
+		return productpresenter.Product{}, err
+	}
 
 	temp := []productdomain.Product{*product}
 	if err := h.products.ApplyAutoStockCounts(temp); err != nil {
-		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
-		return
+		return productpresenter.Product{}, err
 	}
 	*product = temp[0]
 
 	var resellerBatch *reseller.DisplayPricingBatch
 	if isResellerTenant(tenant) {
 		if h.pricer == nil {
-			ginutil.RespondError(c, response.CodeNotFound, "error.product_not_found", nil)
-			return
+			return productpresenter.Product{}, errors.Join(errPublicDetailNotFound, errPublicProductPricerUnavailable)
 		}
 		resellerBatch, err = h.pricer.LoadDisplayPricingBatch(tenant, []productdomain.Product{*product})
 		if err != nil {
-			ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
-			return
+			return productpresenter.Product{}, err
 		}
 	}
 
 	decorated, derr := h.decoratePublicProductForTenant(product, h.promotions, tenant, resellerBatch)
 	if derr != nil {
 		if errors.Is(derr, productcontract.ErrResellerProductNotListed) {
-			ginutil.RespondError(c, response.CodeNotFound, "error.product_not_found", nil)
-			return
+			return productpresenter.Product{}, errors.Join(errPublicDetailNotFound, derr)
 		}
-		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", derr)
-		return
+		return productpresenter.Product{}, derr
 	}
 
-	if posts, relatedErr := h.loadRelatedPostCards(c.Request.Context(), product.ID); relatedErr == nil {
+	if posts, relatedErr := h.loadRelatedPostCards(ctx, product.ID); relatedErr == nil {
 		decorated.RelatedPosts = posts
 	}
 
-	response.Success(c, decorated)
+	return decorated, nil
 }
 
 func (h *PublicHandler) loadRelatedPostCards(ctx context.Context, productID uint) ([]productpresenter.RelatedPost, error) {

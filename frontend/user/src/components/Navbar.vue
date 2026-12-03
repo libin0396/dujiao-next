@@ -84,25 +84,14 @@
         </Button>
 
         <!-- Language Switcher (Desktop) -->
-        <Popover v-model:open="langOpen">
-          <PopoverTrigger as-child>
-            <Button variant="ghost" size="sm" class="hidden lg:inline-flex gap-2 text-muted-foreground">
-              <Languages class="w-4 h-4" />
-              <span class="text-xs font-medium uppercase">{{ currentLocale }}</span>
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" class="w-40 p-2">
-            <div class="px-2 pb-2 mb-2 border-b">
-              <span class="text-xs text-muted-foreground px-2">{{ t('navbar.selectLanguage') }}</span>
-            </div>
-            <button v-for="lang in languages" :key="lang.code" @click="changeLanguage(lang.code)"
-              class="w-full text-left px-3 py-2.5 text-sm rounded-md transition-colors flex items-center justify-between hover:bg-accent hover:text-accent-foreground"
-              :class="{ 'font-semibold text-foreground': appStore.locale === lang.code }">
-              {{ lang.name }}
-              <span v-if="appStore.locale === lang.code" class="w-1.5 h-1.5 rounded-full bg-foreground"></span>
-            </button>
-          </PopoverContent>
-        </Popover>
+        <DesktopLanguageMenu v-if="languageMenuRequested" :label="currentLocale" :locale="appStore.locale"
+          :languages="languages" @select="changeLanguage" />
+        <Button v-else variant="ghost" size="sm" class="hidden lg:inline-flex gap-2 text-muted-foreground"
+          :aria-label="t('navbar.selectLanguage')" aria-haspopup="dialog" aria-expanded="false"
+          @click="languageMenuRequested = true">
+          <Languages class="w-4 h-4" />
+          <span class="text-xs font-medium uppercase">{{ currentLocale }}</span>
+        </Button>
 
         <!-- Mobile Menu Button (more menu, not main nav) -->
         <Button variant="ghost" size="icon" class="lg:hidden text-muted-foreground [&_svg]:size-5"
@@ -204,7 +193,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '../stores/app'
 import { useCartStore } from '../stores/cart'
@@ -217,7 +206,7 @@ import {
   EllipsisVertical, X,
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+const DesktopLanguageMenu = defineAsyncComponent(() => import('./DesktopLanguageMenu.vue'))
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -227,7 +216,7 @@ const { theme, toggleTheme } = useTheme()
 const { primaryNavItems, secondaryNavItems } = useNavConfig()
 
 const showMobileMenu = ref(false)
-const langOpen = ref(false)
+const languageMenuRequested = ref(false)
 const scrolled = ref(false)
 const cartBounce = ref(false)
 
@@ -252,7 +241,7 @@ const cartCount = computed(() => cartStore.totalItems)
 
 const brandSiteName = computed(() => {
   const text = String(appStore.config?.brand?.site_name || '').trim()
-  return text !== '' ? text : 'Dujiao-Next'
+  return text !== '' ? text : t('common.siteName')
 })
 
 const brandLogo = computed(() => {
@@ -266,7 +255,6 @@ const toggleMobileMenu = () => {
 
 const changeLanguage = (langCode: string) => {
   appStore.setLocale(langCode)
-  langOpen.value = false
 }
 
 const handleScroll = () => {

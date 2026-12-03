@@ -9,7 +9,8 @@ import (
 
 // Order 订单表
 type Order struct {
-	ID                      uint         `gorm:"primarykey" json:"id"`                                                             // 主键
+	ID uint `gorm:"primarykey;index:idx_orders_auto_fulfillment,where:status = 'paid' AND deleted_at IS NULL" json:"id"` // 主键
+
 	OrderNo                 string       `gorm:"uniqueIndex;not null" json:"order_no"`                                             // 订单编号
 	ParentID                *uint        `gorm:"index;index:idx_orders_risk_pending,priority:4" json:"parent_id,omitempty"`        // 父订单ID
 	UserID                  uint         `gorm:"index;not null;index:idx_orders_risk_pending,priority:2" json:"user_id,omitempty"` // 用户ID（游客订单为 0）

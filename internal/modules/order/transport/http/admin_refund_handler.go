@@ -19,6 +19,7 @@ import (
 var (
 	ErrOrderFetchFailed           = errors.New("order fetch failed")
 	ErrOrderRefundExpired         = errors.New("order refund expired")
+	ErrRefundRequestConflict      = errors.New("refund request reused with different details")
 	ErrWalletInvalidAmount        = errors.New("wallet invalid amount")
 	ErrWalletRefundExceeded       = errors.New("wallet refund exceeded")
 	ErrWalletNotSupportedForGuest = errors.New("wallet not supported for guest")
@@ -51,9 +52,10 @@ type AdminRefundItem struct {
 
 // AdminRefundToWalletInput 管理端退款到余额输入。
 type AdminRefundToWalletInput struct {
-	OrderID uint
-	Amount  money.Amount
-	Remark  string
+	OrderID   uint
+	Amount    money.Amount
+	Remark    string
+	RequestID string
 }
 
 // AdminManualRefundInput 管理端手动退款输入。
@@ -62,6 +64,7 @@ type AdminManualRefundInput struct {
 	Amount             money.Amount
 	Remark             string
 	PaymentFeeRefunded bool
+	RequestID          string
 }
 
 type AdminUpdateRefundPaymentFeeInput struct {
@@ -127,8 +130,9 @@ func NewAdminRefundHandler(
 
 // AdminRefundOrderToWalletRequest 管理端订单退款到余额请求
 type AdminRefundOrderToWalletRequest struct {
-	Amount string `json:"amount" binding:"required"`
-	Remark string `json:"remark"`
+	Amount    string `json:"amount" binding:"required"`
+	Remark    string `json:"remark"`
+	RequestID string `json:"request_id" binding:"required,len=32,lowercase,hexadecimal"`
 }
 
 // AdminManualRefundOrderRequest 管理端手动退款请求（不处理钱包/支付渠道）
@@ -136,6 +140,7 @@ type AdminManualRefundOrderRequest struct {
 	Amount             string `json:"amount" binding:"required"`
 	Remark             string `json:"remark"`
 	PaymentFeeRefunded bool   `json:"payment_fee_refunded"`
+	RequestID          string `json:"request_id" binding:"required,len=32,lowercase,hexadecimal"`
 }
 
 type AdminUpdateRefundPaymentFeeRequest struct {
@@ -215,9 +220,10 @@ func (h *AdminRefundHandler) AdminRefundOrderToWallet(c *gin.Context) {
 		return
 	}
 	order, txn, refundRecord, err := h.wallet.AdminRefundToWallet(AdminRefundToWalletInput{
-		OrderID: orderID,
-		Amount:  amount,
-		Remark:  req.Remark,
+		OrderID:   orderID,
+		Amount:    amount,
+		Remark:    req.Remark,
+		RequestID: req.RequestID,
 	})
 	if err != nil {
 		switch {
@@ -227,6 +233,8 @@ func (h *AdminRefundHandler) AdminRefundOrderToWallet(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_status_invalid", nil)
 		case errors.Is(err, ErrOrderRefundExpired):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_refund_expired", nil)
+		case errors.Is(err, ErrRefundRequestConflict):
+			ginutil.RespondError(c, response.CodeConflict, "error.refund_request_conflict", nil)
 		case errors.Is(err, ErrWalletInvalidAmount), errors.Is(err, ErrWalletRefundExceeded), errors.Is(err, ErrWalletNotSupportedForGuest):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
 		default:
@@ -268,6 +276,7 @@ func (h *AdminRefundHandler) AdminManualRefundOrder(c *gin.Context) {
 		Amount:             amount,
 		Remark:             req.Remark,
 		PaymentFeeRefunded: req.PaymentFeeRefunded,
+		RequestID:          req.RequestID,
 	})
 	if err != nil {
 		switch {
@@ -277,6 +286,8 @@ func (h *AdminRefundHandler) AdminManualRefundOrder(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_status_invalid", nil)
 		case errors.Is(err, ErrOrderRefundExpired):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_refund_expired", nil)
+		case errors.Is(err, ErrRefundRequestConflict):
+			ginutil.RespondError(c, response.CodeConflict, "error.refund_request_conflict", nil)
 		case errors.Is(err, ErrWalletInvalidAmount), errors.Is(err, ErrWalletRefundExceeded):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
 		default:
@@ -339,7 +350,7 @@ func (h *AdminRefundHandler) UpdateAdminOrderRefundPaymentFee(c *gin.Context) {
 
 // enqueueOrderRefundStatusEmail 异步发送退款后的订单状态邮件（优先父订单维度）。
 func (h *AdminRefundHandler) enqueueOrderRefundStatusEmail(order *orderdomain.Order, refundRecord *orderdomain.OrderRefundRecord) {
-	if h == nil || order == nil || h.emails == nil {
+	if h == nil || order == nil || h.emails == nil || (refundRecord != nil && refundRecord.Replayed) {
 		return
 	}
 	targetOrder := order

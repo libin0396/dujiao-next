@@ -14,6 +14,8 @@ const (
 	TaskOrderStatusEmail = constants.TaskOrderStatusEmail
 	// TaskOrderAutoFulfill 自动交付任务
 	TaskOrderAutoFulfill = constants.TaskOrderAutoFulfill
+	// TaskOrderAutoFulfillmentRecovery retries paid orders left without delivery.
+	TaskOrderAutoFulfillmentRecovery = "order:recover_auto_fulfillment"
 	// TaskOrderTimeoutCancel 超时取消任务
 	TaskOrderTimeoutCancel = constants.TaskOrderTimeoutCancel
 	// TaskWalletRechargeExpire 钱包充值超时过期任务

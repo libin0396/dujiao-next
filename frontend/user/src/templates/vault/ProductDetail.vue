@@ -24,7 +24,7 @@
         <!-- 图区 -->
         <div>
           <div class="relative grid h-[380px] place-items-center overflow-hidden rounded-xl" :class="images.length ? '' : 'bg-[linear-gradient(135deg,#7b74f2,var(--red))]'">
-            <img v-if="currentImage" :src="currentImage" :alt="getLocalizedText(product.title)" class="absolute inset-0 h-full w-full object-cover" />
+            <img v-if="currentImage" :src="currentImage" :alt="getLocalizedText(product.title)" :fetchpriority="currentImage === images[0] ? 'high' : 'auto'" class="absolute inset-0 h-full w-full object-cover" />
             <Package v-else class="h-[110px] w-[110px] text-white/95" />
           </div>
           <div v-if="images.length > 1" class="mt-3.5 flex flex-wrap gap-3">

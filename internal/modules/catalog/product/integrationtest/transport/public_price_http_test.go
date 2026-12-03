@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -122,5 +123,39 @@ func TestPublicProductHTTPPromotionUsesDisplayPrice(t *testing.T) {
 	}
 	if !envelope.Data.PromotionPriceAmount.Decimal.Equal(expectedPromotion) {
 		t.Fatalf("expected promotion display price %s, got %s", expectedPromotion, envelope.Data.PromotionPriceAmount.String())
+	}
+}
+
+func TestPublicDetailReadMatchesHTTP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	queries := staticPublicProductQueries{product: productdomain.Product{ID: 42, Slug: "detail"}}
+	handler := producthttp.NewPublicHandler(queries, nil, nil, nil, nil, nil, emptyRelatedPostReader{})
+	want, err := handler.ReadPublicDetail(context.Background(), reseller.MainTenantContext("shop.example"), "detail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	producthttp.RegisterPublicRoutes(router, handler)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products/detail", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var envelope struct {
+		Data productpresenter.Product `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var normalized productpresenter.Product
+	if err := json.Unmarshal(wantJSON, &normalized); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(envelope.Data, normalized) {
+		t.Fatalf("HTTP and direct public detail differ: %s", recorder.Body.String())
 	}
 }

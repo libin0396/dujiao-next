@@ -1,6 +1,6 @@
 {
   "common": {
-    "siteName": "Dujiao-Next",
+    "siteName": "數位商城",
     "loading": "載入中...",
     "error": "錯誤",
     "success": "成功",
@@ -142,7 +142,7 @@
   },
   "home": {
     "hero": {
-      "title": "Dujiao-Next · D&N",
+      "title": "數位商城",
       "subtitle": "專業的產品與服務提供商",
       "cta": "瀏覽商品",
       "badge": "新一代數位商店"
@@ -292,8 +292,8 @@
   },
   "about": {
     "title": "關於我們",
-    "subtitle": "了解Dujiao-Next",
-    "introduction": "Dujiao-Next（D&N）是一家專業的線上工作室，致力於為客戶提供優質的產品和服務。我們以創新、專業、高效為核心價值觀，不斷追求卓越，為客戶創造價值。",
+    "subtitle": "了解我們的商城",
+    "introduction": "歡迎瀏覽我們的數位商品。",
     "ourServices": "我們的服務",
     "service1": "優質商品推薦與銷售",
     "service2": "專業的售前諮詢服務",
@@ -318,6 +318,7 @@
     "home": "首頁",
     "products": "商品",
     "cart": "購物車",
+    "orderLookup": "查單",
     "me": "我的"
   },
   "personalCenter": {
@@ -1219,9 +1220,8 @@
     "guestEmailPlaceholder": "信箱（用於查詢訂單）",
     "guestPasswordPlaceholder": "訂單密碼",
     "guestInstructions": {
-      "title": "填寫說明：",
-      "email": "信箱：請填寫一個可接收郵件的信箱，您在付款後我們可通過該信箱向您發送商品資訊並可通過該信箱聯絡您",
-      "password": "訂單密碼：請自行設置一個複雜密碼並妥善保管，該密碼用於您在購買之後，通過“遊客查單”菜單，查詢您所購買的商品"
+      "title": "請保存訂單密碼",
+      "password": "關閉頁面後，可用下單信箱和訂單密碼回來查詢進度和取貨。"
     },
     "manualFormTitle": "交付資訊填寫",
     "manualFormTip": "人工交付資訊按商品收集：同一商品購買多個 SKU 時僅需填寫一次。",
@@ -1747,17 +1747,16 @@
   },
   "guestOrders": {
     "title": "遊客訂單查詢",
-    "subtitle": "輸入信箱與訂單密碼查看歷史訂單",
-    "emailPlaceholder": "信箱",
+    "subtitle": "查看付款狀態、人工處理進度和交付內容。",
+    "emailPlaceholder": "下單信箱",
     "passwordPlaceholder": "訂單密碼",
     "orderNoPlaceholder": "訂單號（可選）",
     "savedHint": "已保存信箱：{email}",
     "clearSaved": "清除已保存資訊",
-    "tip": "請輸入下單時的信箱與訂單密碼",
+    "tip": "使用下單時設定的訂單密碼，忘了訂單號也可以查詢。",
     "search": "查詢訂單",
     "searching": "查詢中...",
-    "empty": "暫無訂單紀錄",
-    "emptyOrderNo": "未找到匹配訂單",
+    "empty": "沒有找到訂單，請核對下單信箱和訂單密碼。",
     "viewDetails": "查看詳情",
     "payNow": "去支付",
     "prevPage": "上一頁",

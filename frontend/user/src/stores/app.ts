@@ -17,7 +17,7 @@ export const useAppStore = defineStore('app', () => {
     const serverTimeOffset = ref(0)
     const siteIconHref = computed(() => {
         const siteIcon = String(config.value?.brand?.site_icon || '').trim()
-        return siteIcon ? getImageUrl(siteIcon) : '/dj.svg'
+        return siteIcon ? getImageUrl(siteIcon) : ''
     })
     const isResellerTenant = computed(() => {
         return String(config.value?.tenant?.mode || '').trim().toLowerCase() === 'reseller'
@@ -44,7 +44,7 @@ export const useAppStore = defineStore('app', () => {
             const siteName = String(config.value?.brand?.site_name || '').trim()
             return siteName || undefined
         },
-        link: () => [{ key: 'favicon', rel: 'icon', href: siteIconHref.value }],
+        link: () => siteIconHref.value ? [{ key: 'favicon', rel: 'icon', href: siteIconHref.value }] : [],
         meta: () => {
             const seo = config.value?.seo
             if (!seo) return []
@@ -68,6 +68,16 @@ export const useAppStore = defineStore('app', () => {
         // 留空函数以防其他组件出错
     }
 
+    const applyConfig = (data: unknown, clientReference: number, responseServerTime?: number) => {
+        config.value = data
+        const serverTime = responseServerTime ?? Number(config.value?.server_time)
+        if (Number.isFinite(serverTime) && serverTime > 0) {
+            serverTimeOffset.value = serverTime - clientReference
+        }
+        applySEO()
+        applyCustomScripts(config.value?.scripts)
+    }
+
     // 加载全局配置
     const loadConfig = async (force = false) => {
         if (config.value && !force) {
@@ -79,25 +89,7 @@ export const useAppStore = defineStore('app', () => {
         try {
             const requestTime = Date.now()
             const response = await configAPI.get()
-            config.value = response.data.data
-            // 计算服务器与客户端的时间偏移量
-            if (config.value?.server_time) {
-                const responseTime = Date.now()
-                const roundTripTime = responseTime - requestTime
-                const estimatedServerNow = config.value.server_time + roundTripTime / 2
-                serverTimeOffset.value = estimatedServerNow - responseTime
-            }
-            applySEO()
-            applyCustomScripts(config.value?.scripts)
-            // Print version to console
-            if (config.value?.app_version) {
-                console.log(
-                    '%c Version %c ' + config.value.app_version + ' %c',
-                    'background:#34c759;color:#fff;padding:2px 6px;border-radius:4px 0 0 4px;font-weight:bold;',
-                    'background:#1d1d1f;color:#f5f5f7;padding:2px 6px;border-radius:0 4px 4px 0;',
-                    'background:transparent;',
-                )
-            }
+            applyConfig(response.data.data, (requestTime + Date.now()) / 2)
         } catch (error) {
             console.error('Failed to load config:', error)
         } finally {
@@ -119,6 +111,7 @@ export const useAppStore = defineStore('app', () => {
         isResellerTenant,
         canAccessResellerConsole,
         setLocale,
+        applyConfig,
         loadConfig,
         applySEO,
         getServerTime,

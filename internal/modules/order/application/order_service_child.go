@@ -14,12 +14,15 @@ import (
 	"github.com/dujiao-next/internal/logger"
 )
 
+var ErrOrderPaymentClosurePending = errors.New("payment gateway closure not confirmed")
+
 // cancelOrderWithChildren 取消父订单并级联子订单
-func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbackCoupon bool) error {
+func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, contactGateway bool) error {
 	if order == nil {
 		return ErrOrderNotFound
 	}
 	now := time.Now()
+	var gatewayErr error
 	err := s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
 		orderStore := tx.Orders()
 		productRepo := tx.Products()
@@ -35,6 +38,22 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 		// 只有未支付订单可以取消：已支付订单取消会退回钱包、释放已消耗库存，必须走退款流程
 		if locked.Status != order.Status || locked.Status != constants.OrderStatusPendingPayment {
 			return ErrOrderCancelNotAllowed
+		}
+		orderIDs := []uint{order.ID}
+		for _, child := range order.Children {
+			if child.ID > 0 {
+				orderIDs = append(orderIDs, child.ID)
+			}
+		}
+		if s.paymentCloser != nil {
+			if err := s.paymentCloser.CloseUnpaidAlipay(tx, orderIDs, contactGateway); err != nil {
+				// Keep confirmed attempts closed so a later retry only needs to close the rest.
+				if contactGateway {
+					logger.Warnw("order_payment_close_pending", "order_id", order.ID, "error", err)
+				}
+				gatewayErr = ErrOrderPaymentClosurePending
+				return nil
+			}
 		}
 		updates := map[string]interface{}{
 			"canceled_at": now,
@@ -72,7 +91,7 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 			}
 		}
 
-		if rollbackCoupon {
+		{
 			couponRepo := tx.Coupons()
 			usageRepo := tx.CouponUsages()
 			usages, err := usageRepo.ListByOrderID(order.ID)
@@ -102,12 +121,6 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 				return err
 			}
 		}
-		orderIDs := []uint{order.ID}
-		for _, child := range order.Children {
-			if child.ID > 0 {
-				orderIDs = append(orderIDs, child.ID)
-			}
-		}
 		if _, err := tx.ExpirePendingPaymentsByOrderIDs(orderIDs, now); err != nil {
 			return err
 		}
@@ -115,6 +128,9 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 	})
 	if err != nil {
 		return err
+	}
+	if gatewayErr != nil {
+		return gatewayErr
 	}
 	order.Status = constants.OrderStatusCanceled
 	order.CanceledAt = &now
@@ -141,7 +157,7 @@ func (s *OrderService) CancelOrder(orderID uint, userID uint) (*orderdomain.Orde
 	}
 	// 未支付订单取消时同步回滚优惠券用量
 	if err := s.cancelOrderWithChildren(order, true); err != nil {
-		if errors.Is(err, ErrOrderCancelNotAllowed) {
+		if errors.Is(err, ErrOrderCancelNotAllowed) || errors.Is(err, ErrOrderPaymentClosurePending) {
 			return nil, err
 		}
 		return nil, ErrOrderUpdateFailed
@@ -188,6 +204,9 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 				return nil, ErrOrderStatusInvalid
 			}
 			if err := s.cancelOrderWithChildren(order, true); err != nil {
+				if errors.Is(err, ErrOrderPaymentClosurePending) {
+					return nil, err
+				}
 				return nil, ErrOrderUpdateFailed
 			}
 			if s.affiliateSvc != nil {
@@ -236,19 +255,29 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 			now := time.Now()
 			err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
 				orderStore := tx.Orders()
+				current, err := orderStore.GetByIDForUpdateWithChildren(order.ID)
+				if err != nil {
+					return err
+				}
+				if current == nil || current.Status == constants.OrderStatusCanceled ||
+					(current.Status == constants.OrderStatusRefunded && target == constants.OrderStatusPartiallyRefunded) {
+					return ErrOrderStatusInvalid
+				}
 				updates := map[string]interface{}{"updated_at": now}
 				if err := orderStore.UpdateStatus(order.ID, target, updates); err != nil {
 					return ErrOrderUpdateFailed
 				}
-				for _, child := range order.Children {
-					if child.Status == target {
-						continue
-					}
-					if !IsTransitionAllowed(child.Status, target) {
-						return ErrOrderStatusInvalid
-					}
-					if err := orderStore.UpdateStatus(child.ID, target, updates); err != nil {
-						return ErrOrderUpdateFailed
+				if target == constants.OrderStatusRefunded {
+					for _, child := range current.Children {
+						if child.Status == target {
+							continue
+						}
+						if !IsTransitionAllowed(child.Status, target) {
+							return ErrOrderStatusInvalid
+						}
+						if err := orderStore.UpdateStatus(child.ID, target, updates); err != nil {
+							return ErrOrderUpdateFailed
+						}
 					}
 				}
 				return nil
@@ -261,9 +290,11 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 			}
 			order.Status = target
 			order.UpdatedAt = now
-			for i := range order.Children {
-				order.Children[i].Status = target
-				order.Children[i].UpdatedAt = now
+			if target == constants.OrderStatusRefunded {
+				for i := range order.Children {
+					order.Children[i].Status = target
+					order.Children[i].UpdatedAt = now
+				}
 			}
 			if s.queueClient != nil {
 				if _, err := EnqueueStatusEmailTaskIfEligible(s.orderStore, s.queueClient, s.settingService, s.defaultEmailConfig, order.ID, target); err != nil {
@@ -298,13 +329,14 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 	}
 
 	if target == constants.OrderStatusCanceled {
-		err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
-			return s.cancelSingleOrderInTx(tx, order, target, updates)
-		})
+		err = s.cancelOrderWithChildren(order, true)
 	} else {
 		err = s.orderStore.UpdateStatus(order.ID, target, updates)
 	}
 	if err != nil {
+		if errors.Is(err, ErrOrderPaymentClosurePending) {
+			return nil, err
+		}
 		return nil, ErrOrderUpdateFailed
 	}
 	if target == constants.OrderStatusCanceled && s.affiliateSvc != nil {
@@ -379,42 +411,6 @@ func (s *OrderService) completeParentOrderInTx(tx ordercontract.Transaction, ord
 		}
 		if err := orderStore.UpdateStatus(child.ID, constants.OrderStatusCompleted, updates); err != nil {
 			return ErrOrderUpdateFailed
-		}
-	}
-	return nil
-}
-
-func (s *OrderService) cancelSingleOrderInTx(tx ordercontract.Transaction, order *orderdomain.Order, target string, updates map[string]interface{}) error {
-	if order == nil {
-		return ErrOrderNotFound
-	}
-	orderStore := tx.Orders()
-	productRepo := tx.Products()
-	productSKURepo := tx.ProductSKUs()
-	if err := orderStore.UpdateStatus(order.ID, target, updates); err != nil {
-		return ErrOrderUpdateFailed
-	}
-	secretRepo := tx.CardSecrets()
-	if _, err := secretRepo.ReleaseByOrder(order.ID); err != nil {
-		return err
-	}
-	if err := releaseManualStockByItems(productRepo, productSKURepo, order.Items); err != nil {
-		return err
-	}
-	if s.walletService != nil {
-		if _, err := ReleaseWalletBalance(s.walletService, tx, order, constants.WalletTxnTypeOrderRefund, "订单取消退回余额"); err != nil {
-			return err
-		}
-	}
-	if target == constants.OrderStatusCanceled {
-		expiredAt := time.Now()
-		if v, ok := updates["canceled_at"]; ok {
-			if t, ok := v.(time.Time); ok {
-				expiredAt = t
-			}
-		}
-		if _, err := tx.ExpirePendingPaymentsByOrderIDs([]uint{order.ID}, expiredAt); err != nil {
-			return err
 		}
 	}
 	return nil

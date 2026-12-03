@@ -2,6 +2,7 @@ package contract
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/dujiao-next/internal/shared/jsonmap"
@@ -27,6 +28,16 @@ type GatewayCreateInput struct {
 	ClientIP       string
 	ChannelType    string
 	Extra          jsonmap.JSON
+	ExpiresAt      *time.Time
+}
+
+var (
+	ErrGatewayTradeNotFound = errors.New("gateway trade not found")
+	ErrGatewayTradePaid     = errors.New("gateway trade already paid")
+)
+
+type GatewayCloser interface {
+	ClosePayment(ctx context.Context, cfg jsonmap.JSON, orderNo string) error
 }
 
 // GatewayCreateResult 是统一支付网关创建结果。

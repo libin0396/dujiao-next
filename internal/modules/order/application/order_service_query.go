@@ -1,6 +1,7 @@
 package application
 
 import (
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -87,7 +88,7 @@ func (s *OrderService) ensureOrderCanceledIfExpired(order *orderdomain.Order) er
 	if order.ExpiresAt.After(time.Now()) {
 		return nil
 	}
-	if err := s.cancelOrderWithChildren(order, true); err != nil {
+	if err := s.cancelOrderWithChildren(order, false); err != nil && !errors.Is(err, ErrOrderPaymentClosurePending) {
 		return err
 	}
 	return nil
@@ -144,18 +145,39 @@ func resolvedParentStatus(order *orderdomain.Order) string {
 
 // ensureSingleOrderRefundStatusSynced 懒同步单条订单退款状态到最新值。
 func (s *OrderService) ensureSingleOrderRefundStatusSynced(order *orderdomain.Order, now time.Time) (bool, error) {
-	target := expectedRefundStatus(order)
-	if target == "" || strings.EqualFold(strings.TrimSpace(order.Status), target) {
-		return false, nil
-	}
-	if err := s.orderStore.UpdateStatus(order.ID, target, map[string]interface{}{
-		"updated_at": now,
-	}); err != nil {
-		return false, err
-	}
-	order.Status = target
-	order.UpdatedAt = now
-	return true, nil
+	var changed bool
+	err := s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
+		orders := tx.Orders()
+		var parent *orderdomain.Order
+		var err error
+		if order.ParentID != nil {
+			parent, err = orders.GetByIDForUpdate(*order.ParentID)
+			if err != nil {
+				return err
+			}
+		}
+		current, err := orders.GetByIDForUpdate(order.ID)
+		if err != nil || current == nil {
+			return err
+		}
+		target := expectedRefundStatus(current)
+		if parent != nil && parent.Status == constants.OrderStatusRefunded {
+			target = constants.OrderStatusRefunded
+		}
+		if target != "" && !strings.EqualFold(strings.TrimSpace(current.Status), target) {
+			if err := orders.UpdateStatus(current.ID, target, map[string]interface{}{"updated_at": now}); err != nil {
+				return err
+			}
+			current.Status = target
+			current.UpdatedAt = now
+			changed = true
+		}
+		order.Status = current.Status
+		order.RefundedAmount = current.RefundedAmount
+		order.UpdatedAt = current.UpdatedAt
+		return nil
+	})
+	return changed, err
 }
 
 // ensureOrderRefundStatusSynced 读取时懒同步退款相关状态
@@ -181,16 +203,11 @@ func (s *OrderService) ensureOrderRefundStatusSynced(order *orderdomain.Order) e
 	}
 
 	if len(order.Children) > 0 {
-		parentStatus := resolvedParentStatus(order)
-		if !strings.EqualFold(strings.TrimSpace(order.Status), parentStatus) {
-			if err := s.orderStore.UpdateStatus(order.ID, parentStatus, map[string]interface{}{
-				"updated_at": now,
-			}); err != nil {
-				return err
-			}
-			order.Status = parentStatus
-			order.UpdatedAt = now
+		parentStatus, err := SyncParentStatus(s.orderStore, order.ID, now)
+		if err != nil {
+			return err
 		}
+		order.Status = parentStatus
 		return nil
 	}
 

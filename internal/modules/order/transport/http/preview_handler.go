@@ -32,6 +32,7 @@ var (
 	ErrGuestPasswordTooShort     = errors.New("guest password too short")
 	ErrInvalidEmail              = errors.New("invalid email")
 	ErrProductPurchaseNotAllowed = errors.New("product purchase not allowed")
+	ErrMemberCheckoutDisabled    = errors.New("member checkout disabled")
 	ErrGuestCouponNotAllowed     = errors.New("guest coupon not allowed")
 	ErrManualStockInsufficient   = errors.New("manual stock insufficient")
 	ErrOrderCurrencyMismatch     = errors.New("order currency mismatch")
@@ -332,6 +333,7 @@ var guestOrderCreateExtraErrorRules = []mappedError{
 }
 
 var userOrderCommonErrorRules = []mappedError{
+	{target: ErrMemberCheckoutDisabled, code: response.CodeForbidden, key: "error.member_checkout_disabled"},
 	{target: ErrProductSKURequired, code: response.CodeBadRequest, key: "error.order_item_invalid"},
 	{target: productcontract.ErrProductSKUInvalid, code: response.CodeBadRequest, key: "error.order_item_invalid"},
 	{target: productdomain.ErrPurchaseQuantityInvalid, code: response.CodeBadRequest, key: "error.order_item_invalid"},

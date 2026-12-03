@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"time"
 
 	jobconsumer "github.com/dujiao-next/internal/app/jobs/consumer"
 	"github.com/dujiao-next/internal/config"
@@ -51,6 +52,12 @@ func NewService(cfg *config.QueueConfig, consumer *jobconsumer.Consumer) (*Servi
 func registerPeriodicTasks(scheduler *asynq.Scheduler, consumer *jobconsumer.Consumer, cfg *config.QueueConfig) {
 	if scheduler == nil || consumer == nil {
 		return
+	}
+	if consumer.OrderStore != nil && consumer.FulfillmentService != nil {
+		task := asynq.NewTask(queue.TaskOrderAutoFulfillmentRecovery, nil)
+		if _, err := scheduler.Register("@every 1m", task, asynq.Queue(queue.DefaultQueue), asynq.MaxRetry(0), asynq.Unique(2*time.Minute)); err != nil {
+			logger.Warnw("scheduler_register_auto_fulfillment_recovery_failed", "error", err)
+		}
 	}
 	if consumer.AffiliateService != nil {
 		task := queue.NewAffiliateConfirmCommissionsTask()

@@ -1,0 +1,5 @@
+.dj-skeleton-title,.dj-skeleton-panel b{display:block;background:var(--placeholder);border-radius:8px}
+.dj-skeleton-title{width:220px;height:32px;margin-bottom:24px}
+.dj-skeleton-content{max-width:896px;margin:auto}
+.dj-skeleton-panel{box-sizing:border-box;display:grid;gap:20px;padding:24px;border-radius:28px;background:var(--surface)}
+.dj-skeleton-panel b{height:16px}.dj-skeleton-panel b:first-child{width:36%}.dj-skeleton-panel b:nth-child(2){width:75%;height:32px}.dj-skeleton-panel b:last-child{height:44px;border-radius:999px}

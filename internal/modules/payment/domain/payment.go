@@ -32,12 +32,14 @@ type Payment struct {
 	UpdatedAt             time.Time    `gorm:"index" json:"updated_at"`                                          // 更新时间
 	PaidAt                *time.Time   `gorm:"index" json:"paid_at"`                                             // 支付时间
 	ExpiredAt             *time.Time   `gorm:"index" json:"expired_at"`                                          // 过期时间
-	SupersededAt          *time.Time   `gorm:"index" json:"superseded_at,omitempty"`                             // 被新支付链接替换的时间
-	SupersededByPaymentID *uint        `gorm:"index" json:"superseded_by_payment_id,omitempty"`                  // 替换此记录的新支付ID
-	CallbackAt            *time.Time   `gorm:"index" json:"callback_at"`                                         // 回调时间
-	DeletedAt             *time.Time   `gorm:"index" json:"-"`                                                   // 软删除时间
-	ChannelName           string       `gorm:"-" json:"channel_name,omitempty"`                                  // 支付渠道名称（非数据库字段，JOIN 填充）
-	DisplayChannelType    string       `gorm:"-" json:"display_channel_type,omitempty"`                          // 展示用渠道类型（非数据库字段）
+	GatewayClosedAt       *time.Time   `json:"-"`
+	GatewayExpiresAt      *time.Time   `json:"-"`
+	SupersededAt          *time.Time   `gorm:"index" json:"superseded_at,omitempty"`            // 被新支付链接替换的时间
+	SupersededByPaymentID *uint        `gorm:"index" json:"superseded_by_payment_id,omitempty"` // 替换此记录的新支付ID
+	CallbackAt            *time.Time   `gorm:"index" json:"callback_at"`                        // 回调时间
+	DeletedAt             *time.Time   `gorm:"index" json:"-"`                                  // 软删除时间
+	ChannelName           string       `gorm:"-" json:"channel_name,omitempty"`                 // 支付渠道名称（非数据库字段，JOIN 填充）
+	DisplayChannelType    string       `gorm:"-" json:"display_channel_type,omitempty"`         // 展示用渠道类型（非数据库字段）
 }
 
 // TableName 指定表名

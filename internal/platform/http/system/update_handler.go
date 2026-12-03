@@ -6,6 +6,7 @@ import (
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/dujiao-next/internal/selfupdate"
+	"github.com/dujiao-next/internal/version"
 
 	"github.com/gin-gonic/gin"
 )
@@ -15,8 +16,9 @@ import (
 // GET /api/v1/admin/system/update/capability
 func (h *AdminHandler) GetUpdateCapability(c *gin.Context) {
 	response.Success(c, gin.H{
-		"capability": selfupdate.Detect(),
-		"state":      h.updates.Snapshot(),
+		"capability":  selfupdate.Detect(),
+		"state":       h.updates.Snapshot(),
+		"app_version": version.Version,
 	})
 }
 

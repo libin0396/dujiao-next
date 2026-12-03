@@ -6,7 +6,7 @@
 # ---- 阶段 1：构建两个前端 ----
 # 固定在构建机原生架构上跑（前端产物与目标架构无关），避免 buildx 多平台构建时
 # 在 QEMU 模拟的 arm64 下重跑一遍 Node —— 那样构建耗时会差一个数量级。
-FROM --platform=$BUILDPLATFORM node:24.11.1-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:24.22.3-alpine AS frontend
 
 WORKDIR /src
 
@@ -29,7 +29,7 @@ RUN cd user  && pnpm run build
 
 # ---- 阶段 2：构建内嵌前端的 Go 二进制 ----
 # 版本必须 >= go.mod 的 go 指令，官方镜像默认 GOTOOLCHAIN=local 不会自动拉取更高工具链。
-FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -62,11 +62,14 @@ FROM alpine:latest
 WORKDIR /app
 
 RUN apk --no-cache add ca-certificates tzdata \
-    && mkdir -p /app/db /app/uploads /app/logs
+    && mkdir -p /app/db /app/uploads /app/logs \
+    && chown 10001:10001 /app/db /app/uploads /app/logs
 
 COPY --from=builder /out/dujiao-next /app/dujiao-next
 COPY config.yml.example /app/config.yml.example
 
 EXPOSE 8080
+
+USER 10001:10001
 
 CMD ["./dujiao-next"]

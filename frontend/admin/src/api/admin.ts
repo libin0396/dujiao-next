@@ -223,12 +223,14 @@ export interface AdminAdjustWalletPayload {
 export interface AdminRefundToWalletPayload {
   amount: string
   remark?: string
+  request_id: string
 }
 
 export interface AdminManualRefundPayload {
   amount: string
   remark?: string
   payment_fee_refunded?: boolean
+  request_id: string
 }
 
 export interface AdminManualConfirmPaymentPayload {

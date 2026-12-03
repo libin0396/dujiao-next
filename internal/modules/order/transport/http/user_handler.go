@@ -320,6 +320,8 @@ func (h *UserHandler) CancelOrder(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
 		case errors.Is(err, ErrOrderCancelNotAllowed):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_cancel_not_allowed", nil)
+		case errors.Is(err, ErrOrderPaymentClosurePending):
+			ginutil.RespondError(c, response.CodeConflict, "error.order_payment_close_pending", nil)
 		default:
 			ginutil.RespondError(c, response.CodeInternal, "error.order_update_failed", err)
 		}

@@ -14,8 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// applyParentRefundChildStatusUpdates 根据父订单退款结果统一更新子订单状态。
-// 规则:子订单退款状态始终跟随父订单,避免分支逻辑造成状态混乱。
+// applyParentRefundChildStatusUpdates 全额退款后停止所有子订单。
 //
 // orderStore 必须来自订单工作单元，确保父子状态在同一事务中更新。
 func applyParentRefundChildStatusUpdates(orderStore ordercontract.Store, parentOrderID uint, parentTargetStatus string, now time.Time) error {
@@ -24,7 +23,7 @@ func applyParentRefundChildStatusUpdates(orderStore ordercontract.Store, parentO
 	}
 
 	target := strings.ToLower(strings.TrimSpace(parentTargetStatus))
-	if target != constants.OrderStatusPartiallyRefunded && target != constants.OrderStatusRefunded {
+	if target != constants.OrderStatusRefunded {
 		return nil
 	}
 

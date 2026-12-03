@@ -43,6 +43,30 @@ func setupStoreTest(t *testing.T) (*Store, *gorm.DB) {
 	return New(db, "test-guest-credential-secret-with-32-bytes"), db
 }
 
+func TestChannelStoreCreatePreservesActivation(t *testing.T) {
+	_, db := setupStoreTest(t)
+	channels := NewChannelStore(db)
+	for _, active := range []bool{false, true} {
+		channel := paymentdomain.PaymentChannel{
+			Name:            fmt.Sprintf("test channel active=%t", active),
+			ProviderType:    constants.PaymentProviderOfficial,
+			ChannelType:     constants.PaymentChannelTypeAlipay,
+			InteractionMode: constants.PaymentInteractionPage,
+			IsActive:        active,
+		}
+		if err := channels.Create(&channel); err != nil {
+			t.Fatalf("create channel active=%t: %v", active, err)
+		}
+		stored, err := channels.GetByID(channel.ID)
+		if err != nil || stored == nil {
+			t.Fatalf("read created channel %d: %v", channel.ID, err)
+		}
+		if stored.IsActive != active || channel.IsActive != active {
+			t.Errorf("create active=%t resulted in response active=%t, stored active=%t", active, channel.IsActive, stored.IsActive)
+		}
+	}
+}
+
 func TestPaymentStoresExcludeSoftDeletedRecords(t *testing.T) {
 	repo, db := setupStoreTest(t)
 	channels := NewChannelStore(db)

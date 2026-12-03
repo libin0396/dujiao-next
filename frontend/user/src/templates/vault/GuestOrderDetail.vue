@@ -36,6 +36,7 @@
     </div>
 
     <template v-else-if="viewState === 'detail' && order">
+      <GuestOrderHelp v-if="order.paid_at" class="mb-[18px]" />
       <div class="mb-[18px] flex flex-wrap items-start justify-between gap-[18px] rounded-xl border bg-card p-[22px]">
         <div>
           <div class="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{{ t('orders.orderNo') }}</div>
@@ -65,6 +66,7 @@
 </template>
 
 <script setup lang="ts">
+import GuestOrderHelp from '../../components/checkout/GuestOrderHelp.vue'
 import { useI18n } from 'vue-i18n'
 import { AlertCircle } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'

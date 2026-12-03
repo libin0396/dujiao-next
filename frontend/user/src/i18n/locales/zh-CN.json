@@ -1,6 +1,6 @@
 {
   "common": {
-    "siteName": "Dujiao-Next",
+    "siteName": "数字商城",
     "loading": "加载中...",
     "error": "错误",
     "success": "成功",
@@ -142,7 +142,7 @@
   },
   "home": {
     "hero": {
-      "title": "Dujiao-Next · D&N",
+      "title": "数字商城",
       "subtitle": "专业的产品与服务提供商",
       "cta": "浏览商品",
       "badge": "新一代数字商店"
@@ -240,8 +240,8 @@
   },
   "about": {
     "title": "关于我们",
-    "subtitle": "了解Dujiao-Next",
-    "introduction": "Dujiao-Next（D&N）是一家专业的在线工作室，致力于为客户提供优质的产品和服务。我们以创新、专业、高效为核心价值观，不断追求卓越，为客户创造价值。",
+    "subtitle": "了解我们的商城",
+    "introduction": "欢迎浏览我们的数字商品。",
     "ourServices": "我们的服务",
     "service1": "优质商品推荐与销售",
     "service2": "专业的售前咨询服务",
@@ -266,6 +266,7 @@
     "home": "首页",
     "products": "商品",
     "cart": "购物车",
+    "orderLookup": "查单",
     "me": "我的"
   },
   "personalCenter": {
@@ -1167,9 +1168,8 @@
     "guestEmailPlaceholder": "邮箱（用于查询订单）",
     "guestPasswordPlaceholder": "订单密码",
     "guestInstructions": {
-      "title": "填写说明：",
-      "email": "邮箱：请填写一个可接收邮件的邮箱，您在付款后我们可通过该邮箱向您发送商品信息并可通过该邮箱联系您",
-      "password": "订单密码：请自行设置一个复杂密码并妥善保管，该密码用于您在购买之后，通过“游客查单”菜单，查询您所购买的商品"
+      "title": "请保存订单密码",
+      "password": "关闭页面后，可用下单邮箱和订单密码回来查询进度和取货。"
     },
     "manualFormTitle": "交付信息填写",
     "manualFormTip": "人工交付信息按商品收集：同一商品购买多个 SKU 时仅需填写一次。",
@@ -1695,17 +1695,16 @@
   },
   "guestOrders": {
     "title": "游客订单查询",
-    "subtitle": "输入邮箱与订单密码查看历史订单",
-    "emailPlaceholder": "邮箱",
+    "subtitle": "查看付款状态、人工处理进度和交付内容。",
+    "emailPlaceholder": "下单邮箱",
     "passwordPlaceholder": "订单密码",
     "orderNoPlaceholder": "订单号（可选）",
     "savedHint": "已保存邮箱：{email}",
     "clearSaved": "清除已保存信息",
-    "tip": "请输入下单时的邮箱与订单密码",
+    "tip": "使用下单时设置的订单密码，忘了订单号也可以查。",
     "search": "查询订单",
     "searching": "查询中...",
-    "empty": "暂无订单记录",
-    "emptyOrderNo": "未找到匹配订单",
+    "empty": "没有找到订单，请核对下单邮箱和订单密码。",
     "viewDetails": "查看详情",
     "payNow": "去支付",
     "prevPage": "上一页",

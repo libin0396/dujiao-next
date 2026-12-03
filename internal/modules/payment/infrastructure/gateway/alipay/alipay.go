@@ -59,6 +59,7 @@ const (
 type Config struct {
 	common.ExchangeRateConfig
 	AppID            string `json:"app_id"`
+	SellerID         string `json:"seller_id"`
 	PrivateKey       string `json:"private_key"`
 	AlipayPublicKey  string `json:"alipay_public_key"`
 	GatewayURL       string `json:"gateway_url"`
@@ -77,6 +78,7 @@ type CreateInput struct {
 	NotifyURL      string
 	ReturnURL      string
 	TimeoutExpress string
+	ExpiresAt      *time.Time
 	QuitURL        string
 }
 
@@ -293,6 +295,10 @@ func VerifyCallbackOwnership(cfg *Config, form map[string][]string) error {
 	if !strings.EqualFold(callbackAppID, strings.TrimSpace(cfg.AppID)) {
 		return fmt.Errorf("%w: app_id mismatch", ErrSignatureInvalid)
 	}
+	if sellerID := strings.TrimSpace(cfg.SellerID); sellerID != "" &&
+		strings.TrimSpace(firstFormValue(form, "seller_id")) != sellerID {
+		return fmt.Errorf("%w: seller_id mismatch", ErrSignatureInvalid)
+	}
 	return nil
 }
 
@@ -368,6 +374,9 @@ func buildBizContent(mode string, input CreateInput) (map[string]interface{}, er
 	}
 	if strings.TrimSpace(input.TimeoutExpress) != "" {
 		bizContent["timeout_express"] = strings.TrimSpace(input.TimeoutExpress)
+	}
+	if input.ExpiresAt != nil {
+		bizContent["time_expire"] = input.ExpiresAt.In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02 15:04:05")
 	}
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case constants.PaymentInteractionQR:
@@ -496,9 +505,12 @@ func postGateway(ctx context.Context, gatewayURL string, params map[string]strin
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil {
 		return nil, fmt.Errorf("%w: read response failed", ErrRequestFailed)
+	}
+	if len(body) > 1<<20 {
+		return nil, fmt.Errorf("%w: response too large", ErrResponseInvalid)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("%w: status %d", ErrResponseInvalid, resp.StatusCode)
@@ -617,6 +629,7 @@ func requiresReturnURL(mode string) bool {
 
 func (c *Config) Normalize() {
 	c.AppID = strings.TrimSpace(c.AppID)
+	c.SellerID = strings.TrimSpace(c.SellerID)
 	c.PrivateKey = strings.TrimSpace(c.PrivateKey)
 	c.AlipayPublicKey = strings.TrimSpace(c.AlipayPublicKey)
 	c.GatewayURL = strings.TrimSpace(c.GatewayURL)

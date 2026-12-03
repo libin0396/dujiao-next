@@ -50,6 +50,9 @@ export function useCheckout() {
   const buyNowStore = useBuyNowStore()
   const appStore = useAppStore()
   const userAuthStore = useUserAuthStore()
+
+  const guestCheckoutOnly = computed(() => appStore.config?.guest_checkout_only === true)
+  const isMemberCheckout = computed(() => userAuthStore.isAuthenticated && !guestCheckoutOnly.value)
   const { t } = useI18n()
 
   const { getLocalizedText, siteCurrency, formatPrice } = useLocalized()
@@ -84,7 +87,7 @@ export function useCheckout() {
 
   // Payment channels
   const paymentChannels = computed(() => {
-    const list = userAuthStore.isAuthenticated
+    const list = isMemberCheckout.value
       ? orderPaymentChannels.value
       : appStore.config?.payment_channels
     if (!Array.isArray(list)) return []
@@ -124,7 +127,7 @@ export function useCheckout() {
   // 分销白标店内后端会清零优惠券/促销/会员/批发等所有折扣（reseller 定价为固定加价），
   // 据此在结算页隐藏优惠券输入与恒为 0 的折扣预览行，避免买家填了无效优惠码。
   const isResellerTenant = computed(() => appStore.isResellerTenant)
-  const showBalanceOption = computed(() => userAuthStore.isAuthenticated)
+  const showBalanceOption = computed(() => isMemberCheckout.value)
   const expectedWalletPaidCents = computed(() => {
     if (!showBalanceOption.value || !useBalance.value) return 0
     const balance = amountToCents(walletBalance.value)
@@ -140,7 +143,7 @@ export function useCheckout() {
   const expectedWalletPaidDisplay = computed(() => formatPrice(centsToAmount(expectedWalletPaidCents.value), previewCurrency.value))
   const expectedOnlinePayDisplay = computed(() => formatPrice(centsToAmount(expectedOnlinePayCents.value), previewCurrency.value))
   const requiresOnlineChannel = computed(() => {
-    if (!userAuthStore.isAuthenticated) return true
+    if (!isMemberCheckout.value) return true
     if (!useBalance.value) return true
     return expectedOnlinePayCents.value > 0
   })
@@ -551,7 +554,7 @@ export function useCheckout() {
 
   const manualFormFingerprint = computed(() => JSON.stringify(manualFormData.value))
 
-  const isGuestCheckout = computed(() => !userAuthStore.isAuthenticated && checkoutMode.value === 'guest')
+  const isGuestCheckout = computed(() => !isMemberCheckout.value && checkoutMode.value === 'guest')
   const guestEmailValid = computed(() => {
     if (!isGuestCheckout.value) return true
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail.value.trim())
@@ -597,7 +600,7 @@ export function useCheckout() {
     if (walletOnlyPayment.value && expectedOnlinePayCents.value > 0) return false
     if (!walletOnlyPayment.value && requiresOnlineChannel.value && !selectedChannelId.value) return false
     if (requiresOnlineChannel.value && selectedChannelAmountHint.value) return false
-    if (userAuthStore.isAuthenticated) return true
+    if (isMemberCheckout.value) return true
     if (checkoutMode.value !== 'guest') return false
     if (!guestEmail.value.trim() || !guestPassword.value.trim() || !guestEmailValid.value || !guestPasswordValid.value) return false
     if (!guestCaptchaEnabled.value) return true
@@ -627,7 +630,7 @@ export function useCheckout() {
     if (walletOnlyPayment.value && expectedOnlinePayCents.value > 0) return t('payment.walletInsufficientHint')
     if (!walletOnlyPayment.value && requiresOnlineChannel.value && !selectedChannelId.value) return t('checkout.errors.selectPayment')
     if (requiresOnlineChannel.value && selectedChannelAmountHint.value) return selectedChannelAmountHint.value
-    if (userAuthStore.isAuthenticated) return ''
+    if (isMemberCheckout.value) return ''
     if (checkoutMode.value !== 'guest') return t('checkout.errors.loginOrGuest')
     if (!guestEmail.value.trim() || !guestPassword.value.trim()) return t('checkout.errors.missingGuest')
     if (!guestEmailValid.value) return t('error.email_invalid')
@@ -676,7 +679,7 @@ export function useCheckout() {
   })
 
   const loadOrderPaymentChannels = async () => {
-    if (!userAuthStore.isAuthenticated) {
+    if (!isMemberCheckout.value) {
       orderPaymentChannels.value = []
       return
     }
@@ -763,7 +766,7 @@ export function useCheckout() {
       const payload: any = buildOrderPayload()
 
       let response
-      if (userAuthStore.isAuthenticated) {
+      if (isMemberCheckout.value) {
         response = await userOrderAPI.preview(payload)
       } else {
         response = await guestOrderAPI.preview({
@@ -775,7 +778,7 @@ export function useCheckout() {
 
       if (requestId !== previewRequestId.value) return
       preview.value = response.data.data
-      if (userAuthStore.isAuthenticated) {
+      if (isMemberCheckout.value) {
         debouncedLoadOrderPaymentChannels()
       } else {
         orderPaymentChannels.value = []
@@ -834,7 +837,7 @@ export function useCheckout() {
 
       let responseData: any
 
-      if (userAuthStore.isAuthenticated) {
+      if (isMemberCheckout.value) {
         const response = await userOrderAPI.createAndPay(payload)
         responseData = response.data.data
       } else {
@@ -858,7 +861,7 @@ export function useCheckout() {
       clearSourceStore()
 
       // Redirect to the existing Payment page which handles all payment display
-      const query = userAuthStore.isAuthenticated
+      const query = isMemberCheckout.value
         ? `order_no=${encodeURIComponent(responseData.order_no)}`
         : `guest=1&order_no=${encodeURIComponent(responseData.order_no)}`
       router.push(`/pay?${query}`)
@@ -877,7 +880,7 @@ export function useCheckout() {
   }
 
   watch(
-    () => [cartItems.value, manualFormFingerprint.value, normalizedCouponCode.value, checkoutMode.value, guestEmail.value, guestPassword.value, userAuthStore.isAuthenticated],
+    () => [cartItems.value, manualFormFingerprint.value, normalizedCouponCode.value, checkoutMode.value, guestEmail.value, guestPassword.value, isMemberCheckout.value],
     () => {
       debouncedLoadPreview()
     },
@@ -896,7 +899,7 @@ export function useCheckout() {
   })
 
   watch(
-    () => [userAuthStore.isAuthenticated, requiresOnlineChannel.value, expectedOnlinePayCents.value, preview.value?.total_amount],
+    () => [isMemberCheckout.value, requiresOnlineChannel.value, expectedOnlinePayCents.value, preview.value?.total_amount],
     () => {
       debouncedLoadOrderPaymentChannels()
     }
@@ -915,7 +918,7 @@ export function useCheckout() {
   )
 
   const loadWalletBalance = async () => {
-    if (!userAuthStore.isAuthenticated) return
+    if (!isMemberCheckout.value) return
     walletLoading.value = true
     try {
       const response = await walletAPI.account()
@@ -1115,7 +1118,8 @@ export function useCheckout() {
 
   return {
     // stores / helpers
-    userAuthStore,
+    guestCheckoutOnly,
+    isMemberCheckout,
     getLocalizedText,
     formatPrice,
     getImageUrl,

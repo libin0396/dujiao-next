@@ -1,0 +1,24 @@
+{
+	admin off
+	default_sni {$SHOP_PUBLIC_IP}
+}
+
+https://{$SHOP_PUBLIC_IP} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+
+	@admin path {$WEB_ADMIN_PATH} {$WEB_ADMIN_PATH}/* /api/v1/admin /api/v1/admin/*
+	respond @admin 404
+
+	@callbackWithoutPost {
+		path /api/v1/payments/callback
+		not method POST
+	}
+	respond @callbackWithoutPost 405
+
+	reverse_proxy 127.0.0.1:{$APP_PORT}
+}

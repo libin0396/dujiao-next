@@ -7,6 +7,8 @@ import (
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
 	productdomain "github.com/dujiao-next/internal/modules/catalog/product/domain"
 
+	promotioncontract "github.com/dujiao-next/internal/modules/promotion/contract"
+	promotiondomain "github.com/dujiao-next/internal/modules/promotion/domain"
 	reseller "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/dujiao-next/internal/shared/money"
 	"github.com/shopspring/decimal"
@@ -180,6 +182,86 @@ func TestDecoratePublicProductForTenantInvalidDisplayPricingIsHidden(t *testing.
 			_, err := h.decoratePublicProductForTenant(product, nil, tenant, &reseller.DisplayPricingBatch{})
 			if !errors.Is(err, productcontract.ErrResellerProductNotListed) {
 				t.Fatalf("expected ErrResellerProductNotListed, got %v", err)
+			}
+		})
+	}
+}
+
+type promotionDecoratorProbe struct {
+	rules       []promotiondomain.Promotion
+	rulesErr    error
+	applyErr    error
+	ruleCalls   int
+	applyPrices []money.Amount
+}
+
+func (p *promotionDecoratorProbe) GetProductPromotions(productID uint) ([]promotiondomain.Promotion, error) {
+	p.ruleCalls++
+	return p.rules, p.rulesErr
+}
+
+func (p *promotionDecoratorProbe) ApplyPromotion(product *productdomain.Product, quantity int) (*promotiondomain.Promotion, money.Amount, error) {
+	p.applyPrices = append(p.applyPrices, product.PriceAmount)
+	if p.applyErr != nil {
+		return nil, money.Amount{}, p.applyErr
+	}
+	if len(p.rules) == 0 {
+		return nil, product.PriceAmount, nil
+	}
+	return &p.rules[0], money.FromDecimal(product.PriceAmount.Decimal.Sub(decimal.NewFromInt(10))), nil
+}
+
+func TestDecoratePublicProductPromotionQueries(t *testing.T) {
+	price := func(value int64) money.Amount { return money.FromDecimal(decimal.NewFromInt(value)) }
+	product := &productdomain.Product{
+		ID: 1, PriceAmount: price(100),
+		SKUs: []productdomain.ProductSKU{
+			{ID: 11, IsActive: true, PriceAmount: price(100)},
+			{ID: 12, IsActive: true, PriceAmount: price(80)},
+			{ID: 13, IsActive: false, PriceAmount: price(70)},
+		},
+	}
+	promotion := promotiondomain.Promotion{ID: 7, Name: " Sale ", Type: " fixed ", Value: price(10)}
+	lookupErr := errors.New("promotion lookup failed")
+	applyErr := errors.New("promotion apply failed")
+
+	for _, test := range []struct {
+		name         string
+		probe        promotionDecoratorProbe
+		wantApply    int
+		wantDiscount bool
+		wantErr      error
+	}{
+		{name: "no active promotion", probe: promotionDecoratorProbe{}, wantApply: 0},
+		{name: "active promotion", probe: promotionDecoratorProbe{rules: []promotiondomain.Promotion{promotion}}, wantApply: 2, wantDiscount: true},
+		{name: "lookup failure falls back", probe: promotionDecoratorProbe{rulesErr: lookupErr}, wantApply: 2},
+		{name: "apply error propagates", probe: promotionDecoratorProbe{rules: []promotiondomain.Promotion{promotion}, applyErr: applyErr}, wantApply: 1, wantErr: applyErr},
+		{name: "invalid rule is ignored", probe: promotionDecoratorProbe{rules: []promotiondomain.Promotion{promotion}, applyErr: promotioncontract.ErrInvalid}, wantApply: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			handler := &PublicHandler{}
+			item, err := handler.decoratePublicProduct(product, &test.probe)
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("error = %v, want %v", err, test.wantErr)
+			}
+			if test.probe.ruleCalls != 1 || len(test.probe.applyPrices) != test.wantApply {
+				t.Fatalf("promotion calls: lookup=%d apply=%d, want lookup=1 apply=%d", test.probe.ruleCalls, len(test.probe.applyPrices), test.wantApply)
+			}
+			if test.wantErr != nil {
+				return
+			}
+			if len(item.SKUs) != 3 || !item.PriceAmount.Decimal.Equal(price(100).Decimal) {
+				t.Fatalf("unexpected product or SKUs: %+v", item)
+			}
+			if test.wantDiscount {
+				if len(item.PromotionRules) != 1 || item.PromotionRules[0].Name != "Sale" || item.PromotionID == nil || *item.PromotionID != 7 || item.PromotionName != "Sale" || item.PromotionType != "fixed" || item.PromotionPriceAmount == nil || !item.PromotionPriceAmount.Decimal.Equal(price(90).Decimal) {
+					t.Fatalf("unexpected product promotion: %+v", item)
+				}
+				if item.SKUs[0].PromotionPriceAmount == nil || !item.SKUs[0].PromotionPriceAmount.Decimal.Equal(price(90).Decimal) || item.SKUs[1].PromotionPriceAmount == nil || !item.SKUs[1].PromotionPriceAmount.Decimal.Equal(price(70).Decimal) || item.SKUs[2].PromotionPriceAmount != nil {
+					t.Fatalf("unexpected SKU promotions: %+v", item.SKUs)
+				}
+			} else if item.PromotionID != nil || item.PromotionPriceAmount != nil || item.SKUs[0].PromotionPriceAmount != nil || item.SKUs[1].PromotionPriceAmount != nil {
+				t.Fatalf("unexpected discount: %+v", item)
 			}
 		})
 	}

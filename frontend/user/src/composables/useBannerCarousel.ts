@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { bannerAPI } from '../api'
 import { getImageUrl } from '../utils/image'
@@ -10,8 +10,10 @@ export function useBannerCarousel() {
   const { t } = useI18n()
   const { getLocalizedText } = useLocalized()
 
-  const banners = ref<any[]>([])
-  const bannerLoading = ref(true)
+  const initialBanners = useRoute().meta.homeBootstrap?.banners
+  const banners = ref<any[]>(initialBanners ?? [])
+  const bannerLoading = ref(initialBanners === undefined)
+  let hasInitialBanners = initialBanners !== undefined
   const currentBannerIndex = ref(0)
   let heroAutoPlayTimer: ReturnType<typeof setInterval> | null = null
 
@@ -29,7 +31,7 @@ export function useBannerCarousel() {
   }
 
   const bannerCount = computed(() => banners.value.length)
-  const showHeroSection = computed(() => bannerLoading.value || bannerCount.value > 0)
+  const showHeroSection = computed(() => bannerCount.value > 0)
 
   const heroBanner = computed(() => {
     if (banners.value.length === 0) return null
@@ -134,6 +136,11 @@ export function useBannerCarousel() {
   }
 
   const loadBanners = async () => {
+    if (hasInitialBanners) {
+      hasInitialBanners = false
+      startHeroAutoPlay()
+      return
+    }
     bannerLoading.value = true
     try {
       const response = await bannerAPI.list({ position: 'home_hero', limit: 5 })

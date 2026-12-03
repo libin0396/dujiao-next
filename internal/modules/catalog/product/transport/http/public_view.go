@@ -148,8 +148,12 @@ func (h *PublicHandler) decoratePublicProduct(product *productdomain.Product, pr
 	h.decorateProductStock(product, &item)
 
 	// 获取所有活动规则用于前端展示
+	checkSKUPromotions := promotions != nil
 	if promotions != nil {
 		allRules, err := promotions.GetProductPromotions(product.ID)
+		if err == nil && len(allRules) == 0 {
+			checkSKUPromotions = false
+		}
 		if err == nil && len(allRules) > 0 {
 			rules := make([]productpresenter.PromotionRule, 0, len(allRules))
 			for _, r := range allRules {
@@ -202,7 +206,7 @@ func (h *PublicHandler) decoratePublicProduct(product *productdomain.Product, pr
 			}
 		}
 
-		if promotions != nil && sku.IsActive {
+		if checkSKUPromotions && sku.IsActive {
 			priceCarrier := *product
 			priceCarrier.PriceAmount = sku.PriceAmount
 			promotion, discountedPrice, err := promotions.ApplyPromotion(&priceCarrier, 1)

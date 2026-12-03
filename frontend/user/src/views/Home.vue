@@ -12,7 +12,7 @@
           @touchend="onBannerTouchEnd"
         >
           <Transition name="banner-fade" mode="out-in">
-            <img v-if="heroImage" :src="heroImage" :key="heroImage" alt="" class="absolute inset-0 -z-10 h-full w-full object-cover" />
+            <img v-if="heroImage" :src="heroImage" :key="heroImage" :fetchpriority="currentBannerIndex === 0 ? 'high' : 'auto'" alt="" class="absolute inset-0 -z-10 h-full w-full object-cover" />
           </Transition>
           <!-- 只压暗文字所在的左下角，图片其余部分保持原色 -->
           <div class="absolute inset-0 -z-10 bg-gradient-to-tr from-black/65 via-black/20 to-transparent"></div>
@@ -147,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Bell, ChevronRight, Newspaper } from 'lucide-vue-next'
@@ -159,8 +159,9 @@ import { useBannerCarousel } from '../composables/useBannerCarousel'
 import { usePageSeo } from '../composables/usePageSeo'
 import { useAppStore } from '../stores/app'
 import ProductCatalog from '../components/ProductCatalog.vue'
-import AnnouncementModal from '../components/AnnouncementModal.vue'
 import { useAnnouncement, type HomeAnnouncement } from '../composables/useAnnouncement'
+
+const AnnouncementModal = defineAsyncComponent(() => import('../components/AnnouncementModal.vue'))
 
 const router = useRouter()
 const { t } = useI18n()
@@ -175,7 +176,9 @@ const latestSectionVisible = computed(() => blogEnabled.value || noticeEnabled.v
 const isListMode = computed(() => templateMode.value === 'list')
 
 // ==================== Shared State ====================
-const posts = ref<any[]>([])
+const route = useRoute()
+const homePosts = route.meta.homeBootstrap?.posts
+const posts = ref<any[]>(homePosts ?? [])
 
 const { shouldShow } = useAnnouncement()
 const activeAnnouncement = ref<HomeAnnouncement | null>(null)
@@ -207,7 +210,6 @@ const postTypeLabel = (post: { type?: string }) => (post.type === 'notice' ? t('
 const bannerSizeClass = 'h-48 rounded-[22px] md:h-64 md:rounded-[28px] lg:h-80'
 
 // ==================== SEO ====================
-const route = useRoute()
 const seoCategoryName = ref('')
 usePageSeo({
   canonicalPath: () => route.path,
@@ -231,7 +233,7 @@ const goToPost = (slug: string) => {
 }
 
 const loadLatestPosts = async () => {
-  if (!latestSectionVisible.value) return
+  if (homePosts || !latestSectionVisible.value) return
   try {
     const params: Record<string, unknown> = { page: 1, page_size: 4 }
     if (blogEnabled.value && !noticeEnabled.value) params.type = 'blog'
@@ -252,11 +254,13 @@ const showAnnouncementIfNeeded = () => {
   }
 }
 
-onMounted(async () => {
+const initialize = async () => {
   await appStore.loadConfig()
-  await Promise.all([loadBanners(), loadLatestPosts()])
+  void loadBanners()
+  void loadLatestPosts()
   showAnnouncementIfNeeded()
-})
+}
+onMounted(initialize)
 
 onUnmounted(() => {
   stopHeroAutoPlay()

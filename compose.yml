@@ -1,0 +1,94 @@
+services:
+  app:
+    image: ${APP_IMAGE:-dujiao-next-fork:local}
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-v1.6.1-fork}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Singapore
+      SERVER_MODE: release
+      SERVER_TRUSTED_PROXIES: ${TRUSTED_PROXY_CIDR:?Set the actual reverse proxy address}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set a unique random application key}
+      APP_TOTP_ISSUER: ${APP_TOTP_ISSUER:-Digital Store}
+      JWT_SECRET: ${JWT_SECRET:?Set a unique random admin JWT key}
+      USER_JWT_SECRET: ${USER_JWT_SECRET:?Set a unique random user JWT key}
+      WEB_ADMIN_PATH: ${WEB_ADMIN_PATH:?Set the admin path}
+      DJ_DEFAULT_ADMIN_USERNAME: ${DJ_DEFAULT_ADMIN_USERNAME:?Set the initial admin username}
+      DJ_DEFAULT_ADMIN_PASSWORD: ${DJ_DEFAULT_ADMIN_PASSWORD:?Set the initial admin password}
+      DATABASE_DRIVER: postgres
+      DATABASE_DSN: host=postgres user=${POSTGRES_APP_USER:-dujiao} password=${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:?Set the PostgreSQL password}} dbname=dujiao_next port=5432 sslmode=disable TimeZone=Asia/Singapore
+      DATABASE_POOL_MAX_OPEN_CONNS: 10
+      DATABASE_POOL_MAX_IDLE_CONNS: 5
+      REDIS_ENABLED: "true"
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set the Redis password}
+      QUEUE_ENABLED: "true"
+      QUEUE_HOST: redis
+      QUEUE_PASSWORD: ${REDIS_PASSWORD:?Set the Redis password}
+      ORDER_GUEST_CHECKOUT_ONLY: ${ORDER_GUEST_CHECKOUT_ONLY:-false}
+      LOG_MAX_SIZE_MB: 10
+      LOG_MAX_BACKUPS: 3
+      LOG_MAX_AGE_DAYS: 30
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    volumes:
+      - uploads:/app/uploads
+      - app_logs:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging: &bounded-logs
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  postgres:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Singapore
+      POSTGRES_DB: dujiao_next
+      POSTGRES_USER: dujiao
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the PostgreSQL password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dujiao -d dujiao_next"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *bounded-logs
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set the Redis password}
+    command:
+      - /bin/sh
+      - -c
+      - exec redis-server --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging: *bounded-logs
+
+volumes:
+  postgres_data:
+  redis_data:
+  uploads:
+  app_logs:

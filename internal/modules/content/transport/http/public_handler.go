@@ -47,19 +47,21 @@ func NewPublicHandler(posts PublicPostQueries, categories PublicPostCategoryQuer
 // GetPosts 获取公开文章或公告列表。
 func (h *PublicHandler) GetPosts(c *gin.Context) {
 	page, pageSize := ginutil.ParsePagination(c)
-	posts, total, err := h.posts.ListPublic(c.Request.Context(), contentapp.PublicPostQuery{
-		Type:     c.Query("type"),
-		Search:   c.Query("search"),
-		Page:     page,
-		PageSize: pageSize,
-	})
+	posts, pagination, err := h.ListPublicPosts(c.Request.Context(), c.Query("type"), c.Query("search"), page, pageSize)
 	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.post_fetch_failed", err)
 		return
 	}
 
-	pagination := response.BuildPagination(page, pageSize, total)
-	response.SuccessWithPage(c, contentpresenter.NewPostRespList(posts), pagination)
+	response.SuccessWithPage(c, posts, pagination)
+}
+
+func (h *PublicHandler) ListPublicPosts(ctx context.Context, postType, search string, page, pageSize int) ([]contentpresenter.PostResp, response.Pagination, error) {
+	posts, total, err := h.posts.ListPublic(ctx, contentapp.PublicPostQuery{Type: postType, Search: search, Page: page, PageSize: pageSize})
+	if err != nil {
+		return nil, response.Pagination{}, err
+	}
+	return contentpresenter.NewPostRespList(posts), response.BuildPagination(page, pageSize, total), nil
 }
 
 // GetPostBySlug 根据 slug 获取公开文章详情。
@@ -95,15 +97,20 @@ func (h *PublicHandler) GetPublicBanners(c *gin.Context) {
 		limit = 50
 	}
 
-	banners, err := h.banners.ListPublic(c.Request.Context(), contentapp.PublicBannerQuery{
-		Position: c.DefaultQuery("position", constants.BannerPositionHomeHero),
-		Limit:    limit,
-	})
+	banners, err := h.ListPublicBanners(c.Request.Context(), c.DefaultQuery("position", constants.BannerPositionHomeHero), limit)
 	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.banner_fetch_failed", err)
 		return
 	}
-	response.Success(c, contentpresenter.NewBannerRespList(banners))
+	response.Success(c, banners)
+}
+
+func (h *PublicHandler) ListPublicBanners(ctx context.Context, position string, limit int) ([]contentpresenter.BannerResp, error) {
+	banners, err := h.banners.ListPublic(ctx, contentapp.PublicBannerQuery{Position: position, Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	return contentpresenter.NewBannerRespList(banners), nil
 }
 
 // GetPostCategories 获取公开文章分类平铺列表。

@@ -105,21 +105,6 @@ func (s *PaymentService) HandleCallback(input PaymentCallbackInput) (*paymentdom
 		return nil, err
 	}
 
-	// 幂等处理：已成功的不再回退状态。
-	// 人工确认需要继续进入事务，由 applyPaymentUpdate 在锁内判断订单是否仍需恢复。
-	if payment.Status == constants.PaymentStatusSuccess && !input.manualConfirm {
-		log.Infow("payment_callback_idempotent_success",
-			"current_status", payment.Status,
-		)
-		return s.updateCallbackMeta(payment, constants.PaymentStatusSuccess, input)
-	}
-	if payment.Status == status && !input.manualConfirm {
-		log.Infow("payment_callback_idempotent_same_status",
-			"current_status", payment.Status,
-		)
-		return s.updateCallbackMeta(payment, status, input)
-	}
-
 	previousStatus := payment.Status
 	now := time.Now()
 	updated, processedOrder, orderPaid, err := s.applyPaymentUpdate(payment, order, status, input, now)
@@ -214,8 +199,18 @@ func adoptVerifiedLegacyDujiaoPayCurrency(payment *paymentdomain.Payment, status
 	return true
 }
 
-func (s *PaymentService) updateCallbackMeta(payment *paymentdomain.Payment, status string, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
-	return updateCallbackMetaWithRepo(s.paymentRepo, payment, status, input)
+func updateCallbackMeta(repo paymentcontract.Store, payment *paymentdomain.Payment, status string, input PaymentCallbackInput) (bool, error) {
+	if payment.Status == status {
+		_, err := updateCallbackMetaWithRepo(repo, payment, status, input)
+		return true, err
+	}
+	// 等待或关闭通知不能覆盖已成功的交易事实，也不能重新打开失效的付款尝试。
+	if payment.Status == constants.PaymentStatusSuccess ||
+		(status == constants.PaymentStatusPending && (payment.Status == constants.PaymentStatusFailed ||
+			payment.Status == constants.PaymentStatusExpired)) {
+		return true, nil
+	}
+	return false, nil
 }
 
 func updateCallbackMetaWithRepo(repo paymentcontract.Store, payment *paymentdomain.Payment, status string, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
@@ -298,13 +293,10 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 			}
 		}
 
-		if lockedPayment.Status == constants.PaymentStatusSuccess && !manualRecover {
-			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, constants.PaymentStatusSuccess, input)
-			return err
-		}
-		if lockedPayment.Status == status && !manualRecover {
-			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, status, input)
-			return err
+		if !manualRecover {
+			if handled, err := updateCallbackMeta(paymentRepo, lockedPayment, status, input); handled {
+				return err
+			}
 		}
 
 		orderOpen := lockedOrder.Status == constants.OrderStatusPendingPayment && lockedOrder.PaidAt == nil

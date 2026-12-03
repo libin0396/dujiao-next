@@ -1,9 +1,11 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { productAPI, categoryAPI } from '../api'
+import type { PrefetchedCatalogResponse } from '../api/product'
 import { buildCategoryGroups, createCategoryMap, normalizeCategoryParentId, type PublicCategory } from '../utils/category'
 import { debounceAsync } from '../utils/debounce'
 import { resetListScrollSignal, resolveListScrollSignal } from '../utils/listScrollSignal'
+import { trackFirstPage } from '../utils/storefrontLoading'
 
 export interface UseProductListOptions {
   pageSize?: number
@@ -24,15 +26,16 @@ export function useProductList(options: UseProductListOptions = {}) {
   const router = useRouter()
   const route = useRoute()
 
-  const loading = ref(true)
-  const products = ref<any[]>([])
-  const categories = ref<PublicCategory[]>([])
+  const home = route.meta.homeBootstrap?.pagination.page_size === defaultPageSize ? route.meta.homeBootstrap : undefined
+  const loading = ref(!home)
+  const products = ref<any[]>(home?.products ?? [])
+  const categories = ref<PublicCategory[]>(home?.categories ?? [])
   const selectedCategory = ref<number | null>(null)
   const searchQuery = ref('')
   const currentPage = ref(1)
   const pageSize = ref(defaultPageSize)
-  const totalPages = ref(0)
-  const total = ref(0)
+  const totalPages = ref(home?.pagination.total_page ?? 0)
+  const total = ref(home?.pagination.total ?? 0)
   const expandedParentIds = ref<number[]>([])
 
   const categoryGroups = computed(() => buildCategoryGroups(categories.value))
@@ -123,7 +126,7 @@ export function useProductList(options: UseProductListOptions = {}) {
     return true
   }
 
-  const loadProducts = async () => {
+  const loadProducts = async (categoriesReady?: Promise<void>, prefetched?: PrefetchedCatalogResponse) => {
     loading.value = true
     resetListScrollSignal()
     const page = currentPage.value
@@ -141,7 +144,8 @@ export function useProductList(options: UseProductListOptions = {}) {
       if (keyword) {
         params.search = keyword
       }
-      const response = await productAPI.list(params)
+      const productRequest = prefetched?.then((response) => response ?? productAPI.list(params)) ?? productAPI.list(params)
+      const [response] = await Promise.all([productRequest, categoriesReady])
       products.value = response.data.data || []
       if (response.data.pagination) {
         totalPages.value = response.data.pagination.total_page || 0
@@ -164,9 +168,9 @@ export function useProductList(options: UseProductListOptions = {}) {
     }
   }
 
-  const loadCategories = async () => {
+  const loadCategories = async (prefetched?: PrefetchedCatalogResponse) => {
     try {
-      const response = await categoryAPI.list()
+      const response = (await prefetched) ?? (await categoryAPI.list())
       categories.value = response.data.data || []
     } catch (error) {
       console.error('Failed to load categories:', error)
@@ -296,7 +300,17 @@ export function useProductList(options: UseProductListOptions = {}) {
   )
 
   const initialize = async () => {
-    await loadCategories()
+    if (home) {
+      initializing = false
+      resolveListScrollSignal()
+      return
+    }
+    const catalog = route.meta.homeCatalogRequests
+    delete route.meta.homeCatalogRequests
+    const categoriesReady = loadCategories(catalog?.categories)
+    if (route.name === categoryRouteName) {
+      await categoriesReady
+    }
     if (syncSelectedCategoryFromRoute()) {
       syncExpandedCategoryState()
     }
@@ -306,7 +320,9 @@ export function useProductList(options: UseProductListOptions = {}) {
       searchQuery.value = keyword
     }
     currentPage.value = readPageFromQuery()
-    await loadProducts()
+    const canUsePrefetch = currentPage.value === 1 && !keyword && !selectedCategory.value && catalog?.products?.pageSize === pageSize.value
+    // 并行取数后仍等分类就绪再显示商品，避免子分类分组在首屏跳变。
+    await Promise.all([loadProducts(categoriesReady, canUsePrefetch ? catalog?.products?.response : undefined), categoriesReady])
     initializing = false
   }
 
@@ -338,7 +354,7 @@ export function useProductList(options: UseProductListOptions = {}) {
     onSearch,
     syncSelectedCategoryFromRoute,
     syncExpandedCategoryState,
-    initialize,
+    initialize: () => trackFirstPage(initialize()),
     cleanup,
   }
 }

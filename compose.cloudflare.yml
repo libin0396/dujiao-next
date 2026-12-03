@@ -1,0 +1,23 @@
+services:
+  https:
+    image: ${CADDY_IMAGE:-brindlepier-caddy:2.11.9-go1.27.4-eaac085d58b7}
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      SHOP_PUBLIC_HOST: ${SHOP_PUBLIC_HOST:?Set the Cloudflare-proxied hostname}
+      WEB_ADMIN_PATH: ${WEB_ADMIN_PATH:?Set the admin path}
+      APP_PORT: ${APP_PORT:-8080}
+    volumes:
+      - ./Caddyfile.cloudflare:/etc/caddy/Caddyfile:ro
+      - ./tls:/etc/caddy/tls:ro
+      - tls_data:/data
+      - tls_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  tls_data:
+  tls_config:

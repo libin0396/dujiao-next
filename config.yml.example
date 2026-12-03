@@ -168,6 +168,7 @@ email:
 order:
   payment_expire_minutes: 15
   max_refund_days: 30
+  guest_checkout_only: false
 
 reseller:
   enabled: false

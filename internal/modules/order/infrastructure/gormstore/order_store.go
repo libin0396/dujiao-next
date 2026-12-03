@@ -1,6 +1,7 @@
 package gormstore
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -196,6 +197,20 @@ func (r *Store) GetByIDs(ids []uint) ([]orderdomain.Order, error) {
 		return nil, err
 	}
 	return orders, nil
+}
+
+// ListPaidAutoFulfillmentIDs finds unresolved leaf orders using the partial paid-order index.
+func (r *Store) ListPaidAutoFulfillmentIDs(ctx context.Context, afterID uint, cutoff time.Time, limit int) ([]uint, error) {
+	var ids []uint
+	err := r.db.WithContext(ctx).Model(&orderdomain.Order{}).
+		Where("orders.status = 'paid' AND orders.deleted_at IS NULL AND orders.id > ?", afterID).
+		Where("COALESCE(orders.paid_at, orders.updated_at) <= ?", cutoff).
+		Where("NOT EXISTS (SELECT 1 FROM orders AS child WHERE child.parent_id = orders.id AND child.deleted_at IS NULL)").
+		Where("NOT EXISTS (SELECT 1 FROM fulfillments WHERE fulfillments.order_id = orders.id)").
+		Where("EXISTS (SELECT 1 FROM order_items WHERE order_items.order_id = orders.id AND order_items.deleted_at IS NULL AND TRIM(order_items.fulfillment_type) = ?)", constants.FulfillmentTypeAuto).
+		Where("NOT EXISTS (SELECT 1 FROM order_items WHERE order_items.order_id = orders.id AND order_items.deleted_at IS NULL AND TRIM(order_items.fulfillment_type) <> ?)", constants.FulfillmentTypeAuto).
+		Order("orders.id").Limit(limit).Pluck("orders.id", &ids).Error
+	return ids, err
 }
 
 // ResolveReceiverEmailByOrderID 根据订单 ID 解析状态通知的收件邮箱。

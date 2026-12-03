@@ -17,6 +17,7 @@ type Handlers struct {
 
 // New assembles order transports and their composition-boundary adapters.
 func New(c *container.Container) Handlers {
+	guestCheckoutOnly := c.Config != nil && c.Config.Order.GuestCheckoutOnly
 	return Handlers{
 		Admin: ordertransport.NewAdminHandler(
 			orderAdminQueryAdapter{orders: c.OrderService},
@@ -40,10 +41,10 @@ func New(c *container.Container) Handlers {
 			orderUserRefundRecordAdapter{records: c.OrderStore},
 		),
 		Preview: ordertransport.NewPreviewHandler(
-			orderPreviewAdapter{orders: c.OrderService},
+			orderPreviewAdapter{orders: c.OrderService, guestCheckoutOnly: guestCheckoutOnly},
 		),
 		Create: ordertransport.NewCreateHandler(
-			orderCreateAdapter{orders: c.OrderService},
+			orderCreateAdapter{orders: c.OrderService, guestCheckoutOnly: guestCheckoutOnly},
 			orderUserPaymentChannelAdapter{payments: c.PaymentService},
 			orderGuestCreateCaptchaAdapter{captcha: c.CaptchaService},
 			orderPaymentCreatorAdapter{payments: c.PaymentService},

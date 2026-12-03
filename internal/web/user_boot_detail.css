@@ -1,0 +1,6 @@
+.dj-skeleton-breadcrumb,.dj-skeleton-panel b{display:block;background:var(--placeholder);border-radius:8px}
+.dj-skeleton-breadcrumb{height:20px;width:192px;margin-bottom:24px}
+.dj-skeleton-detail-grid{display:grid;gap:20px}.dj-skeleton-media{aspect-ratio:4/3;border-radius:28px;background:var(--media)}
+.dj-skeleton-panel{box-sizing:border-box;display:grid;gap:20px;padding:24px;border-radius:28px;background:var(--surface)}
+.dj-skeleton-panel b{height:16px}.dj-skeleton-panel b:first-child{width:36%}.dj-skeleton-panel b:nth-child(2){width:75%;height:32px}.dj-skeleton-panel b:last-child{height:44px;border-radius:999px}
+@media(min-width:1024px){.dj-skeleton-detail-grid{grid-template-columns:7fr 5fr;gap:24px}}

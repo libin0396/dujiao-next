@@ -194,7 +194,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, ChevronRight, LayoutGrid, Search, X } from 'lucide-vue-next'
@@ -203,10 +203,11 @@ import { useLocalized } from '../composables/useProduct'
 import { useProductList } from '../composables/useProductList'
 import { useProductListGroups } from '../composables/useProductListGroups'
 import ProductCard, { rowColsClass } from './ProductCard.vue'
-import ProductQuickBuy from './ProductQuickBuy.vue'
 import PaginationNav from './PaginationNav.vue'
 import EmptyState from './EmptyState.vue'
 import { Button } from '@/components/ui/button'
+
+const ProductQuickBuy = defineAsyncComponent(() => import('./ProductQuickBuy.vue'))
 
 const props = withDefaults(defineProps<{
   /** 取消分类筛选后回到的路由 */

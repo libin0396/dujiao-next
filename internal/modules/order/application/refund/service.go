@@ -27,6 +27,7 @@ type AdminManualRefundInput struct {
 	Amount             money.Amount
 	Remark             string
 	PaymentFeeRefunded bool
+	RequestID          string
 }
 
 // AdminOrderRefundListQuery 管理端退款记录列表查询条件（原始输入）。
@@ -257,18 +258,16 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 		return nil, nil, walletcontract.ErrInvalidAmount
 	}
 	recordRemark := strings.TrimSpace(input.Remark)
+	requestID, requestHash := refundRequest(input.RequestID, constants.OrderRefundTypeManual, amount, recordRemark, input.PaymentFeeRefunded)
 	var createdRecord *orderdomain.OrderRefundRecord
 	if s == nil || s.orderStore == nil {
 		return nil, nil, ErrOrderFetchFailed
 	}
 
 	cfg := settingsapp.DefaultOrderRefundConfig()
+	var configErr error
 	if s.settingService != nil {
-		cfgLoaded, cfgErr := s.settingService.GetOrderRefundConfig()
-		if cfgErr != nil {
-			return nil, nil, cfgErr
-		}
-		cfg = cfgLoaded
+		cfg, configErr = s.settingService.GetOrderRefundConfig()
 	}
 	initialOrder, err := s.orderStore.GetByID(input.OrderID)
 	if err != nil {
@@ -278,21 +277,33 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 		return nil, nil, ErrOrderNotFound
 	}
 	feeSnapshot := paymentFeeRefundSnapshot{rootOrderID: paymentFeeRefundRootOrderID(initialOrder)}
+	var feeErr error
 	if input.PaymentFeeRefunded {
-		feeSnapshot, err = s.loadPaymentFeeRefundSnapshot(initialOrder)
-		if err != nil {
-			return nil, nil, err
-		}
+		feeSnapshot, feeErr = s.loadPaymentFeeRefundSnapshot(initialOrder)
 	}
 
 	if err := s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
 		orders := tx.Orders()
-		locked, err := orders.GetByIDForUpdate(input.OrderID)
+		locked, err := lockRefundOrder(orders, initialOrder)
 		if err != nil {
 			return err
 		}
 		if locked == nil {
 			return ErrOrderNotFound
+		}
+		existing, err := replayRefund(orders, locked.ID, requestID, requestHash)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			createdRecord = existing
+			return nil
+		}
+		if configErr != nil {
+			return configErr
+		}
+		if feeErr != nil {
+			return feeErr
 		}
 		order := *locked
 		if order.PaidAt == nil {
@@ -360,6 +371,8 @@ func (s *Service) AdminManualRefund(input AdminManualRefundInput) (*orderdomain.
 			recordRemark,
 			input.PaymentFeeRefunded,
 			feeRefundedAmount,
+			requestID,
+			requestHash,
 			now,
 		)
 		if err != nil {
@@ -482,6 +495,8 @@ func (s *Service) createRefundRecordTx(
 	remark string,
 	paymentFeeRefunded bool,
 	paymentFeeRefundedAmount money.Amount,
+	requestID *string,
+	requestHash string,
 	now time.Time,
 ) (*orderdomain.OrderRefundRecord, error) {
 	if orders == nil || order == nil {
@@ -495,6 +510,8 @@ func (s *Service) createRefundRecordTx(
 		UserID:                   order.UserID,
 		GuestEmail:               order.GuestEmail,
 		OrderID:                  order.ID,
+		RequestID:                requestID,
+		RequestHash:              requestHash,
 		Type:                     strings.TrimSpace(refundType),
 		Amount:                   money.FromDecimal(amount.Round(2)),
 		PaymentFeeRefunded:       paymentFeeRefunded,

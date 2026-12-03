@@ -1362,6 +1362,46 @@ func TestCreateOrderPaymentCanReuseLegacyFeeLinkUntilExpiry(t *testing.T) {
 	}
 }
 
+type callbackTransactionCounter struct {
+	paymentcontract.Store
+	count int
+}
+
+func (s *callbackTransactionCounter) WithinTransaction(fn func(paymentcontract.Transaction) error) error {
+	s.count++
+	return s.Store.WithinTransaction(fn)
+}
+
+func TestOrderPaymentDuplicateSuccessUsesTransaction(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	channel, order := createFeePolicyOrderFixture(t, db, "Callback Transaction Gateway", "DJ-CALLBACK-TRANSACTION")
+	amount := money.FromDecimal(decimal.NewFromInt(100))
+	payment := &paymentdomain.Payment{
+		OrderID: order.ID, ChannelID: channel.ID, ProviderType: channel.ProviderType,
+		ChannelType: channel.ChannelType, InteractionMode: channel.InteractionMode,
+		Amount: amount, Currency: "CNY", Status: constants.PaymentStatusPending,
+	}
+	if err := db.Create(payment).Error; err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	counter := &callbackTransactionCounter{Store: svc.paymentRepo}
+	svc.paymentRepo = counter
+	input := PaymentCallbackInput{
+		PaymentID: payment.ID, OrderNo: order.OrderNo, ChannelID: channel.ID,
+		Status: constants.PaymentStatusSuccess, Amount: amount, Currency: "CNY",
+		ProviderRef: "verified-test-transaction",
+	}
+	for range 2 {
+		got, err := svc.HandleCallback(input)
+		if err != nil || got.Status != constants.PaymentStatusSuccess {
+			t.Fatalf("process successful callback: payment=%+v error=%v", got, err)
+		}
+	}
+	if counter.count != 2 {
+		t.Fatalf("received two success callbacks but only %d acquired the transaction boundary", counter.count)
+	}
+}
+
 func TestSupersededPaymentLateSuccessIsRecordedWithoutDuplicateFulfillment(t *testing.T) {
 	svc, db := setupPaymentServiceWalletTest(t)
 	channel, order := createFeePolicyOrderFixture(t, db, "Late Callback Gateway", "DJ-LATE-CALLBACK")

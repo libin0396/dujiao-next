@@ -2,6 +2,8 @@ import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useHead } from '@unhead/vue'
+import { trackFirstPage } from '../utils/storefrontLoading'
+import { takeProductBootstrap, type BootstrappedProduct } from '../utils/homeBootstrap'
 import { useAppStore } from '../stores/app'
 import { productAPI } from '../api'
 import { getImageUrl } from '../utils/image'
@@ -9,7 +11,6 @@ import { useCartStore } from '../stores/cart'
 import { useBuyNowStore } from '../stores/buyNow'
 import { useUserAuthStore } from '../stores/userAuth'
 import { useUserProfileStore } from '../stores/userProfile'
-import { debounceAsync } from '../utils/debounce'
 import { buildSkuDisplayText, normalizeSkuId } from '../utils/sku'
 import { resolveSkuAvailableStock, resolveSkuStockDisplay, type PublicStockDisplay } from '../utils/publicStock'
 import { useLocalized, useProductLabels } from './useProduct'
@@ -560,29 +561,28 @@ export function useProductDetail(options: { onLoaded?: () => void } = {}) {
     router.push(`/auth/login?redirect=${encodeURIComponent(route.fullPath)}`)
   }
 
-  const loadProduct = async () => {
+  let loadingVersion = 0
+  const loadProduct = async (slug: string, initial?: BootstrappedProduct) => {
+    const version = ++loadingVersion
     loading.value = true
     try {
-      const slug = route.params.slug as string
-      const response = await productAPI.detail(slug)
-      product.value = response.data.data || null
-      if (images.value.length > 0) {
-        currentImage.value = images.value[0] || ''
-      }
+      const detail = initial ?? (await productAPI.detail(slug)).data.data
+      if (version !== loadingVersion) return
+      product.value = detail || null
+      currentImage.value = images.value[0] || ''
       syncSelectedSku()
       loading.value = false
       await nextTick()
-      options.onLoaded?.()
+      if (version === loadingVersion) options.onLoaded?.()
     } catch (error) {
+      if (version !== loadingVersion) return
       console.error('Failed to load product:', error)
       product.value = null
       selectedSkuId.value = 0
     } finally {
-      loading.value = false
+      if (version === loadingVersion) loading.value = false
     }
   }
-
-  const debouncedLoadProduct = debounceAsync(loadProduct, 300)
 
   const canonicalUrl = computed(() => {
     if (!product.value?.slug) return ''
@@ -637,12 +637,10 @@ export function useProductDetail(options: { onLoaded?: () => void } = {}) {
     script: () => {
       if (!product.value) return []
       const title = getLocalizedText(product.value.title)
-      const seoMeta = product.value.seo_meta || {}
-      const description = getLocalizedText(seoMeta.description) || (typeof seoMeta.description === 'string' ? seoMeta.description : '')
-      const priceAmount = product.value.price_amount || '0'
+      const priceAmount = hasPromotionPrice(product.value) ? getPromotionPriceAmount(product.value) : product.value.price_amount || '0'
       const currency = siteCurrency.value || 'CNY'
 
-      const jsonLd: Record<string, any> = {
+      const jsonLd = {
         '@context': 'https://schema.org',
         '@type': 'Product',
         name: title,
@@ -651,27 +649,28 @@ export function useProductDetail(options: { onLoaded?: () => void } = {}) {
           '@type': 'Offer',
           price: priceAmount,
           priceCurrency: currency,
-          availability: product.value.stock_status === 'out_of_stock'
+          availability: product.value.is_sold_out || product.value.stock_status === 'out_of_stock'
             ? 'https://schema.org/OutOfStock'
             : 'https://schema.org/InStock',
         },
       }
-      if (description) jsonLd.description = description
-      if (images.value.length > 0) jsonLd.image = images.value
-      if (product.value.category?.name) {
-        jsonLd.category = getLocalizedText(product.value.category.name)
-      }
-
       return [{
         type: 'application/ld+json',
-        innerHTML: JSON.stringify(jsonLd),
+        textContent: JSON.stringify(jsonLd),
       }]
     },
   })
 
   onMounted(() => {
-    loadProduct()
+    const slug = String(route.params.slug || '')
+    const initial = takeProductBootstrap(route.meta, slug)
+    if (initial) document.getElementById('dj-product-schema')?.remove()
+    trackFirstPage(loadProduct(slug, initial))
     ensureMemberLevels()
+  })
+
+  watch(() => route.params.slug, (slug) => {
+    if (route.name === 'product-detail' && typeof slug === 'string') void loadProduct(slug)
   })
 
   watch(userMemberLevelId, () => {
@@ -703,7 +702,7 @@ export function useProductDetail(options: { onLoaded?: () => void } = {}) {
   })
 
   onUnmounted(() => {
-    debouncedLoadProduct.cancel()
+    loadingVersion++
   })
 
   return {

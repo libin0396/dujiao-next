@@ -20,9 +20,10 @@ import (
 // AdminRefundToWalletInput describes an order refund whose settlement target
 // is the registered user's wallet.
 type AdminRefundToWalletInput struct {
-	OrderID uint
-	Amount  money.Amount
-	Remark  string
+	OrderID   uint
+	Amount    money.Amount
+	Remark    string
+	RequestID string
 }
 
 // AdminRefundToWallet executes the order refund workflow and delegates only
@@ -43,33 +44,57 @@ func (s *Service) AdminRefundToWallet(
 	}
 
 	remark := strings.TrimSpace(input.Remark)
+	requestID, requestHash := refundRequest(input.RequestID, constants.OrderRefundTypeWallet, amount, remark, false)
 	walletRemark := remark
 	if walletRemark == "" {
 		walletRemark = "管理员退款到余额"
 	}
-	reference := fmt.Sprintf("order:%d:admin_refund:%d", input.OrderID, time.Now().UnixNano())
+	referenceID := input.RequestID
+	if requestID == nil {
+		referenceID = fmt.Sprint(time.Now().UnixNano())
+	}
+	reference := fmt.Sprintf("order:%d:admin_refund:%s", input.OrderID, referenceID)
 	var (
 		transactionResult  *walletdomain.Transaction
 		refundRecordResult *orderdomain.OrderRefundRecord
 	)
 
 	config := settingsapp.DefaultOrderRefundConfig()
+	var configErr error
 	if s.settingService != nil {
-		loaded, err := s.settingService.GetOrderRefundConfig()
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		config = loaded
+		config, configErr = s.settingService.GetOrderRefundConfig()
+	}
+	initialOrder, err := s.orderStore.GetByID(input.OrderID)
+	if err != nil {
+		return nil, nil, nil, ErrOrderFetchFailed
 	}
 
-	err := s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
+	err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
 		orderRepository := tx.Orders()
-		locked, err := orderRepository.GetByIDForUpdate(input.OrderID)
+		locked, err := lockRefundOrder(orderRepository, initialOrder)
 		if err != nil {
 			return err
 		}
 		if locked == nil {
 			return ErrOrderNotFound
+		}
+		existing, err := replayRefund(orderRepository, locked.ID, requestID, requestHash)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			transactionResult, err = tx.Wallets().Wallets().GetTransactionByReference(reference)
+			if err != nil {
+				return err
+			}
+			if transactionResult == nil {
+				return ErrOrderFetchFailed
+			}
+			refundRecordResult = existing
+			return nil
+		}
+		if configErr != nil {
+			return configErr
 		}
 		order := *locked
 		if order.UserID == 0 {
@@ -155,6 +180,8 @@ func (s *Service) AdminRefundToWallet(
 			UserID:                   order.UserID,
 			GuestEmail:               order.GuestEmail,
 			OrderID:                  order.ID,
+			RequestID:                requestID,
+			RequestHash:              requestHash,
 			Type:                     constants.OrderRefundTypeWallet,
 			Amount:                   money.FromDecimal(amount),
 			PaymentFeeRefunded:       false,

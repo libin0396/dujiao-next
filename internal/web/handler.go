@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dujiao-next/internal/i18n"
 	"github.com/gin-gonic/gin"
 )
 
@@ -160,7 +161,7 @@ func RegisterAdmin(r *gin.Engine, prefix string, fsys fs.FS) error {
 //
 // 由于 NoRoute 在所有显式路由（API、uploads、health、admin）之后才匹配，
 // 这里不需要做路径前缀剥离；命中真实文件返回文件，否则 fallback 到 index.html。
-func RegisterUser(r *gin.Engine, fsys fs.FS) error {
+func RegisterUser(r *gin.Engine, fsys fs.FS, loadHome func(*http.Request) *HomeData, pageLoaders ...func(*http.Request) *PageData) error {
 	if r == nil {
 		return errors.New("nil gin engine")
 	}
@@ -171,6 +172,21 @@ func RegisterUser(r *gin.Engine, fsys fs.FS) error {
 	indexCached, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
 		return fmt.Errorf("read user/index.html: %w", err)
+	}
+	previewEnabled := loadHome != nil && bytes.Contains(indexCached, []byte(homePreviewSlot))
+	var homeAssets map[string][]byte
+	if previewEnabled {
+		homeAssets = readHomeAssets(fsys, indexCached)
+	}
+	pageAssets := make(map[string]map[string][]byte)
+	if len(pageLoaders) > 0 && pageLoaders[0] != nil {
+		for _, page := range []string{"Home", "Products", "ProductDetail", "GuestOrders", "About"} {
+			pageAssets[page] = readPageAssets(fsys, indexCached, page)
+		}
+	}
+	userIndexes := map[string][]byte{}
+	for _, locale := range []string{i18n.LocaleZH, i18n.LocaleTW, i18n.LocaleEN} {
+		userIndexes[locale] = withUserBoot(indexCached, locale)
 	}
 
 	fileServer := http.FileServer(http.FS(fsys))
@@ -185,15 +201,51 @@ func RegisterUser(r *gin.Engine, fsys fs.FS) error {
 		}
 
 		fp := strings.TrimPrefix(c.Request.URL.Path, "/")
-		if fp == "" || fp == "index.html" {
-			serveIndex(c, indexCached)
-			return
-		}
-		if hasFile(fsys, fp) {
+		if fp != "" && fp != "index.html" && fp != ".vite/manifest.json" && hasFile(fsys, fp) {
 			serveAsset(c, fileServer, fp)
 			return
 		}
-		serveIndex(c, indexCached)
+		index := userIndexes[i18n.ResolveLocale(c)]
+		if index == nil {
+			index = userIndexes[i18n.LocaleZH]
+		}
+		skeletonPage := userSkeletonPage(c.Request.URL.Path)
+		index = bytes.Replace(index, []byte(`data-page="content"`), []byte(`data-page="`+skeletonPage+`"`), 1)
+		serveUserIndex := func(body []byte) {
+			c.Writer.Header().Add("Vary", "Accept-Language, X-Lang")
+			serveCachedUserIndex(c, withUserPageStyles(body, skeletonPage))
+		}
+		readMethod := c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead
+		if fp == "" && previewEnabled && readMethod && !filteredHome(c.Request.URL.Query()) {
+			if loaded := loadHome(c.Request); loaded != nil {
+				data := *loaded
+				data.Config = withoutConfigClock(loaded.Config)
+				index = renderHomePreview(c, index, &data, homeAssets[data.Template])
+				index = bytes.Replace(index, []byte("<!-- dj-user-skeleton -->"), []byte(userSkeleton(skeletonPage)), 1)
+				serveUserIndex(index)
+				return
+			}
+		}
+		if len(pageLoaders) > 0 && pageLoaders[0] != nil && readMethod {
+			if loaded := pageLoaders[0](c.Request); loaded != nil {
+				data := *loaded
+				data.Config = withoutConfigClock(loaded.Config)
+				data.Route = c.Request.URL.EscapedPath()
+				page := pageAssetName(c.Request.URL.Path)
+				if page == "Products" && data.Config["template_mode"] == "list" {
+					page = "Home"
+				}
+				template, _ := data.Config["storefront_template"].(string)
+				assets := pageAssets[page][template]
+				if assets == nil {
+					assets = pageAssets[page]["classic"]
+				}
+				index = renderPageBootstrap(index, &data, assets)
+				index = renderProductSEO(index, &data, i18n.ResolveLocale(c))
+			}
+		}
+		index = bytes.Replace(index, []byte("<!-- dj-user-skeleton -->"), []byte(userSkeleton(skeletonPage)), 1)
+		serveUserIndex(index)
 	})
 	return nil
 }

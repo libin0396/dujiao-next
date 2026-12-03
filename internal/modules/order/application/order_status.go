@@ -15,27 +15,31 @@ func SyncParentStatus(orderStore ordercontract.Store, parentID uint, now time.Ti
 	if parentID == 0 {
 		return "", nil
 	}
-	parent, err := orderStore.GetByID(parentID)
-	if err != nil {
-		return "", err
-	}
-	if parent == nil || parent.ParentID != nil {
-		return "", nil
-	}
-	if parent.Status == constants.OrderStatusCanceled {
-		return parent.Status, nil
-	}
-	newStatus := CalcParentStatus(parent.Children, parent.Status)
-	if newStatus == "" || newStatus == parent.Status {
-		return parent.Status, nil
-	}
-	updates := map[string]interface{}{
-		"updated_at": now,
-	}
-	if err := orderStore.UpdateStatus(parent.ID, newStatus, updates); err != nil {
-		return "", err
-	}
-	return newStatus, nil
+	var status string
+	err := orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
+		orders := tx.Orders()
+		parent, err := orders.GetByIDForUpdateWithChildren(parentID)
+		if err != nil {
+			return err
+		}
+		if parent == nil || parent.ParentID != nil {
+			return nil
+		}
+		status = parent.Status
+		if status == constants.OrderStatusCanceled {
+			return nil
+		}
+		newStatus := resolvedParentStatus(parent)
+		if newStatus == "" || newStatus == status {
+			return nil
+		}
+		if err := orders.UpdateStatus(parent.ID, newStatus, map[string]interface{}{"updated_at": now}); err != nil {
+			return err
+		}
+		status = newStatus
+		return nil
+	})
+	return status, err
 }
 
 func CalcParentStatus(children []orderdomain.Order, currentStatus string) string {

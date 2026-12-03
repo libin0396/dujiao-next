@@ -25,10 +25,18 @@ func NewPublicHandler(queries PublicQueries) *PublicHandler {
 }
 
 func (handler *PublicHandler) List(c *gin.Context) {
-	categories, err := handler.queries.ListActive()
+	categories, err := handler.ListPublic()
 	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.category_fetch_failed", err)
 		return
 	}
-	response.Success(c, categorypresenter.List(categories))
+	response.Success(c, categories)
+}
+
+func (handler *PublicHandler) ListPublic() ([]categorypresenter.Category, error) {
+	categories, err := handler.queries.ListActive()
+	if err != nil {
+		return nil, err
+	}
+	return categorypresenter.List(categories), nil
 }

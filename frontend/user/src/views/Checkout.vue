@@ -43,6 +43,9 @@
                   <p class="mt-0.5 truncate text-xs text-muted-foreground">
                     <template v-if="itemSkuDisplay(item)">{{ itemSkuDisplay(item) }} · </template>× {{ item.quantity }}
                   </p>
+                  <p v-if="item.fulfillmentType" class="mt-0.5 text-xs leading-snug text-muted-foreground">
+                    {{ fulfillmentTypeLabel(t, item.fulfillmentType) }}
+                  </p>
                   <p v-if="itemStockHint(item)" class="mt-0.5 text-xs" :class="itemStockExceeded(item) ? 'text-warning' : 'text-muted-foreground'">
                     {{ itemStockHint(item) }}
                   </p>
@@ -73,10 +76,10 @@
             :manual-field-error="manualFieldError"
           />
 
-          <section v-if="!userAuthStore.isAuthenticated" :class="panel">
+          <section v-if="!isMemberCheckout" :class="panel">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <h2 :class="panelTitle">{{ t('checkout.modeTitle') }}</h2>
-              <div class="flex rounded-full bg-secondary p-1 text-sm font-semibold">
+              <h2 :class="panelTitle">{{ t(guestCheckoutOnly ? 'checkout.guestPurchase' : 'checkout.modeTitle') }}</h2>
+              <div v-if="!guestCheckoutOnly" class="flex rounded-full bg-secondary p-1 text-sm font-semibold">
                 <button
                   type="button"
                   class="h-9 rounded-full px-4 transition-colors"
@@ -94,8 +97,8 @@
 
             <template v-if="checkoutMode === 'guest'">
               <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                <Input v-model="guestEmail" type="email" class="h-11 rounded-xl" :placeholder="t('checkout.guestEmailPlaceholder')" />
-                <Input v-model="guestPassword" type="password" class="h-11 rounded-xl" :placeholder="t('checkout.guestPasswordPlaceholder')" />
+                <Input v-model="guestEmail" type="email" autocomplete="email" :aria-label="t('checkout.guestEmailPlaceholder')" class="h-11 rounded-xl" :placeholder="t('checkout.guestEmailPlaceholder')" />
+                <Input v-model="guestPassword" type="password" autocomplete="new-password" aria-describedby="guest-order-password-help" :aria-label="t('checkout.guestPasswordPlaceholder')" class="h-11 rounded-xl" :placeholder="t('checkout.guestPasswordPlaceholder')" />
               </div>
               <p v-if="guestEmail && !guestEmailValid" class="mt-2 text-xs text-destructive">{{ t('error.email_invalid') }}</p>
 
@@ -116,13 +119,7 @@
               />
               </div>
 
-              <div class="mt-4 rounded-2xl bg-secondary/60 px-4 py-3 text-[13px] text-muted-foreground">
-                <p class="font-semibold text-foreground">{{ t('checkout.guestInstructions.title') }}</p>
-                <ul class="mt-1.5 list-disc space-y-1 pl-5">
-                  <li>{{ t('checkout.guestInstructions.email') }}</li>
-                  <li>{{ t('checkout.guestInstructions.password') }}</li>
-                </ul>
-              </div>
+              <GuestOrderHelp class="mt-4" />
             </template>
           </section>
 
@@ -258,8 +255,10 @@
 </template>
 
 <script setup lang="ts">
+import GuestOrderHelp from '../components/checkout/GuestOrderHelp.vue'
 import { useI18n } from 'vue-i18n'
 import { pageAlertVariant, pageAlertToneClass } from '../utils/alerts'
+import { fulfillmentTypeLabel } from '../utils/fulfillment'
 import ImageCaptcha from '../components/captcha/ImageCaptcha.vue'
 import TurnstileCaptcha from '../components/captcha/TurnstileCaptcha.vue'
 import CheckoutManualForm from '../components/checkout/CheckoutManualForm.vue'
@@ -278,7 +277,7 @@ const panel = 'theme-float rounded-[22px] bg-card p-5 md:p-6'
 const panelTitle = 'text-[17px] font-bold'
 
 const {
-  userAuthStore, getLocalizedText, formatPrice, getImageUrl,
+  guestCheckoutOnly, isMemberCheckout, getLocalizedText, formatPrice, getImageUrl,
   isBuyNowMode, cartItems, totalItems, cartItemKey, checkoutItemImage, itemSkuDisplay,
   itemStockExceeded, itemStockHint,
   checkoutItemCurrency, checkoutItemPriceParts, checkoutItemOriginalPriceParts, checkoutItemHasPriceDiscount,

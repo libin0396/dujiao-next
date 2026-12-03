@@ -71,6 +71,10 @@ func (a publicConfigSettingsAdapter) GetSMTPEnabled() bool {
 	return smtpSetting.Enabled
 }
 
+func (a publicConfigSettingsAdapter) GuestCheckoutOnly() bool {
+	return a.cfg != nil && a.cfg.Order.GuestCheckoutOnly
+}
+
 func (a publicConfigSettingsAdapter) GetRegistrationEnabled(defaultValue bool) (bool, error) {
 	return a.settings.GetRegistrationEnabled(defaultValue)
 }

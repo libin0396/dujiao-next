@@ -11,7 +11,6 @@ import (
 	reseller "github.com/dujiao-next/internal/modules/reseller/contract"
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/dujiao-next/internal/shared/jsonmap"
-	"github.com/dujiao-next/internal/version"
 
 	"github.com/gin-gonic/gin"
 )
@@ -32,6 +31,7 @@ type Settings interface {
 	GetWalletOnlyPayment() bool
 	GetAffiliateSettingMap() (map[string]interface{}, error)
 	GetSMTPEnabled() bool
+	GuestCheckoutOnly() bool
 	GetRegistrationEnabled(defaultValue bool) (bool, error)
 	GetEmailVerificationEnabled(defaultValue bool) (bool, error)
 	GetRegistrationInviteOnly() (bool, error)
@@ -126,38 +126,46 @@ func NewHandler(
 
 // GetConfig 获取全局配置。
 func (h *Handler) GetConfig(c *gin.Context) {
+	tenant, _ := reseller.TenantFromContext(c.Request.Context())
+	data, err := h.ReadConfig(c.Request.Context(), tenant)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.config_fetch_failed", err)
+		return
+	}
+	response.Success(c, data)
+}
+
+// ReadConfig returns the same public configuration for the API and the embedded storefront.
+func (h *Handler) ReadConfig(ctx context.Context, tenant reseller.TenantContext) (map[string]interface{}, error) {
 	defaults := map[string]interface{}{
 		"languages":                              append([]string(nil), constants.SupportedLocales...),
 		constants.SettingFieldSiteCurrency:       constants.SiteCurrencyDefault,
 		constants.SettingFieldStorefrontTemplate: constants.StorefrontTemplateDefault,
 		"contact": map[string]interface{}{
-			"telegram": "https://telegram.me/dujiaoka",
-			"whatsapp": "https://wa.me/1234567890",
+			"telegram": "",
+			"whatsapp": "",
 		},
 		"scripts": make([]interface{}, 0),
 	}
 
-	tenant, _ := reseller.TenantFromContext(c.Request.Context())
 	cacheKey := h.cache.CacheKey(tenant.ResellerID)
 
 	var cached map[string]interface{}
-	if hit, err := h.cache.GetJSON(c.Request.Context(), cacheKey, &cached); err == nil && hit {
+	if hit, err := h.cache.GetJSON(ctx, cacheKey, &cached); err == nil && hit {
 		cached["server_time"] = time.Now().UnixMilli()
-		cached["app_version"] = version.Version
-		response.Success(c, cached)
-		return
+		cached["guest_checkout_only"] = h.settings.GuestCheckoutOnly()
+		delete(cached, "app_version")
+		return cached, nil
 	}
 
 	data, err := h.settings.GetConfig(defaults)
 	if err != nil {
-		ginutil.RespondError(c, response.CodeInternal, "error.config_fetch_failed", err)
-		return
+		return nil, err
 	}
 
 	publicChannels, err := h.payments.GetOrderPaymentChannels()
 	if err != nil {
-		ginutil.RespondError(c, response.CodeInternal, "error.config_fetch_failed", err)
-		return
+		return nil, err
 	}
 	data["payment_channels"] = publicChannels
 
@@ -172,8 +180,7 @@ func (h *Handler) GetConfig(c *gin.Context) {
 	if h.captcha != nil {
 		publicCaptcha, captchaErr := h.captcha.GetPublicSetting()
 		if captchaErr != nil {
-			ginutil.RespondError(c, response.CodeInternal, "error.config_fetch_failed", captchaErr)
-			return
+			return nil, captchaErr
 		}
 		data["captcha"] = publicCaptcha
 	}
@@ -195,12 +202,12 @@ func (h *Handler) GetConfig(c *gin.Context) {
 
 	affiliateSetting, err := h.settings.GetAffiliateSettingMap()
 	if err != nil {
-		ginutil.RespondError(c, response.CodeInternal, "error.config_fetch_failed", err)
-		return
+		return nil, err
 	}
 	data["affiliate"] = affiliateSetting
 
 	data["smtp_enabled"] = h.settings.GetSMTPEnabled()
+	data["guest_checkout_only"] = h.settings.GuestCheckoutOnly()
 	registrationEnabled, _ := h.settings.GetRegistrationEnabled(true)
 	emailVerificationEnabled, _ := h.settings.GetEmailVerificationEnabled(true)
 	data["registration_enabled"] = registrationEnabled
@@ -209,8 +216,7 @@ func (h *Handler) GetConfig(c *gin.Context) {
 	data["invite_only_enabled"] = registrationEnabled && inviteOnly
 	enabled, allowedDomains, policyErr := h.settings.GetRegistrationEmailDomainPolicy()
 	if policyErr != nil {
-		ginutil.RespondError(c, response.CodeInternal, "error.config_fetch_failed", policyErr)
-		return
+		return nil, policyErr
 	}
 	data["email_domain_allowlist_enabled"] = enabled
 	data["allowed_email_domains"] = allowedDomains
@@ -230,20 +236,19 @@ func (h *Handler) GetConfig(c *gin.Context) {
 	}
 
 	if h.overlay != nil {
-		overlaid, overlayErr := h.overlay.ApplyPublicConfigOverlay(c.Request.Context(), tenant, data)
+		overlaid, overlayErr := h.overlay.ApplyPublicConfigOverlay(ctx, tenant, data)
 		if overlayErr != nil {
-			ginutil.RespondError(c, response.CodeInternal, "error.config_fetch_failed", overlayErr)
-			return
+			return nil, overlayErr
 		}
 		data = overlaid
 	} else if tenant.ResellerID == nil {
 		data["tenant"] = map[string]interface{}{"mode": "main", "host": tenant.Host}
 	}
 
-	_ = h.cache.SetJSON(c.Request.Context(), cacheKey, data, publicConfigCacheTTL)
+	delete(data, "app_version")
+	_ = h.cache.SetJSON(ctx, cacheKey, data, publicConfigCacheTTL)
 	data["server_time"] = time.Now().UnixMilli()
-	data["app_version"] = version.Version
-	response.Success(c, data)
+	return data, nil
 }
 
 func stringValue(value interface{}) string {

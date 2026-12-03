@@ -10,11 +10,13 @@ const t = (key: string, params?: Record<string, unknown>) =>
 
 interface NotifiedError extends Error {
   __notified?: boolean
+  statusCode?: number
 }
 
-const createNotifiedError = (message: string): NotifiedError => {
+const createNotifiedError = (message: string, statusCode?: number): NotifiedError => {
   const error = new Error(message) as NotifiedError
   error.__notified = true
+  error.statusCode = statusCode
   return error
 }
 
@@ -198,14 +200,14 @@ async function request(method: string, path: string, bodyOrOptions?: any, option
     if (data.status_code === 401 && !isLoginEndpoint(path)) {
       notifyError(message)
       redirectToLogin()
-      return Promise.reject(createNotifiedError(message))
+      return Promise.reject(createNotifiedError(message, data.status_code))
     }
     // 合规声明拦截：消息由路由守卫/页面 wrapper 处理，不展示通用 toast
     if (message === 'compliance_required' || message === 'compliance_required_by_super_admin') {
       return Promise.reject(createNotifiedError(message))
     }
     notifyError(message)
-    return Promise.reject(createNotifiedError(message))
+    return Promise.reject(createNotifiedError(message, data.status_code))
   }
 
   return { data }

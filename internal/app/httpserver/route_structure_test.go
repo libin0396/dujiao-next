@@ -1,11 +1,19 @@
 package httpserver
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	productpresenter "github.com/dujiao-next/internal/modules/catalog/product/transport/presenter"
+	reseller "github.com/dujiao-next/internal/modules/reseller/contract"
 )
 
 func TestSetupRouterDelegatesRouteDomains(t *testing.T) {
@@ -209,4 +217,67 @@ func readRouterSource(t *testing.T, path string) string {
 		t.Fatalf("read router source %s: %v", path, err)
 	}
 	return string(raw)
+}
+
+type pageResolverStub struct {
+	tenant reseller.TenantContext
+	err    error
+}
+
+func (s pageResolverStub) ResolveRequest(context.Context, *http.Request) (reseller.TenantContext, error) {
+	return s.tenant, s.err
+}
+
+type pageReaderStub struct {
+	configErr, productErr     error
+	configCalls, productCalls int
+	slug                      string
+	detailReadAt              int64
+}
+
+func (s *pageReaderStub) ReadConfig(context.Context, reseller.TenantContext) (map[string]interface{}, error) {
+	s.configCalls++
+	return map[string]interface{}{"storefront_template": "classic", "server_time": int64(1)}, s.configErr
+}
+func (s *pageReaderStub) ReadPublicDetail(_ context.Context, _ reseller.TenantContext, slug string) (productpresenter.Product, error) {
+	s.productCalls++
+	s.slug = slug
+	s.detailReadAt = time.Now().UnixMilli()
+	return productpresenter.Product{Slug: slug}, s.productErr
+}
+
+func TestReadPageData(t *testing.T) {
+	failure := errors.New("read failure")
+	for _, test := range []struct {
+		name, path                     string
+		resolver                       pageResolverStub
+		configErr, productErr          error
+		wantData, wantProduct, wantErr bool
+		configCalls, productCalls      int
+	}{
+		{"detail", "/products/sample", pageResolverStub{tenant: reseller.MainTenantContext("main.example")}, nil, nil, true, true, false, 1, 1},
+		{"failed detail retains config", "/products/sample", pageResolverStub{tenant: reseller.MainTenantContext("main.example")}, nil, failure, true, false, false, 1, 1},
+		{"failed config falls back", "/products/sample", pageResolverStub{tenant: reseller.MainTenantContext("main.example")}, failure, nil, false, false, true, 1, 0},
+		{"nested path has no detail", "/products/sample/more", pageResolverStub{tenant: reseller.MainTenantContext("main.example")}, nil, nil, true, false, false, 1, 0},
+		{"reseller excluded", "/products/sample", pageResolverStub{tenant: reseller.ResellerTenantContext("reseller.example", 1, 1, "reseller.example")}, nil, nil, false, false, false, 0, 0},
+		{"unknown host excluded", "/products/sample", pageResolverStub{tenant: reseller.UnavailableTenantContext("unknown.example", "unknown")}, nil, nil, false, false, false, 0, 0},
+		{"resolver error excluded", "/products/sample", pageResolverStub{err: failure}, nil, nil, false, false, false, 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reader := &pageReaderStub{configErr: test.configErr, productErr: test.productErr}
+			data, err := readPageData(httptest.NewRequest(http.MethodGet, "https://shop.example"+test.path, nil), test.resolver, reader, reader)
+			if (err != nil) != test.wantErr || (data != nil) != test.wantData {
+				t.Fatalf("data = %+v, error = %v", data, err)
+			}
+			if data != nil && (data.Product != nil) != test.wantProduct {
+				t.Fatalf("unexpected product = %+v", data.Product)
+			}
+			if reader.configCalls != test.configCalls || reader.productCalls != test.productCalls {
+				t.Fatalf("calls config=%d product=%d", reader.configCalls, reader.productCalls)
+			}
+			if data != nil && reader.productCalls > 0 && data.Config["server_time"].(int64) < reader.detailReadAt {
+				t.Fatal("server time was sampled before the product lookup finished")
+			}
+		})
+	}
 }

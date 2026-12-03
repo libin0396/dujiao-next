@@ -44,6 +44,18 @@ func (r *Store) GetRefundRecordByID(id uint) (*orderdomain.OrderRefundRecord, er
 	return &record, nil
 }
 
+func (r *Store) GetRefundRecordByRequestID(orderID uint, requestID string) (*orderdomain.OrderRefundRecord, error) {
+	var record orderdomain.OrderRefundRecord
+	err := r.db.Where("order_id = ? AND request_id = ?", orderID, requestID).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &record, nil
+}
+
 func (r *Store) GetRefundRecordByIDForUpdate(id uint) (*orderdomain.OrderRefundRecord, error) {
 	if id == 0 {
 		return nil, nil

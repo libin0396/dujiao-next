@@ -1,0 +1,43 @@
+{
+	admin off
+}
+
+{$SHOP_PUBLIC_HOST} {
+	encode zstd gzip
+
+	tls /etc/caddy/tls/origin.pem /etc/caddy/tls/origin.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/caddy/tls/cloudflare-origin-pull.pem
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	@publicLogin {
+		method POST
+		path /api/v1/auth/login /api/v1/auth/login/
+	}
+	request_body @publicLogin {
+		max_size 16KiB
+	}
+
+	@admin path {$WEB_ADMIN_PATH} {$WEB_ADMIN_PATH}/* /api/v1/admin /api/v1/admin/*
+	respond @admin 404
+
+	@callbackWithoutPost {
+		path /api/v1/payments/callback
+		not method POST
+	}
+	respond @callbackWithoutPost 405
+
+	reverse_proxy 127.0.0.1:{$APP_PORT} {
+		header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+		header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+	}
+}

@@ -219,7 +219,8 @@ type walletMixedChildrenRefundFixture struct {
 	refundAmount         decimal.Decimal
 	remark               string
 	expectedParentStatus string
-	expectedChildStatus  string
+	expectedManualStatus string
+	expectedAutoStatus   string
 }
 
 func assertWalletMixedChildrenRefundStatus(t *testing.T, fixture walletMixedChildrenRefundFixture) {
@@ -256,8 +257,8 @@ func assertWalletMixedChildrenRefundStatus(t *testing.T, fixture walletMixedChil
 	if updatedOrder.Status != fixture.expectedParentStatus {
 		t.Fatalf("expected parent status %s, got: %s", fixture.expectedParentStatus, updatedOrder.Status)
 	}
-	assertWalletOrderStatus(t, db, manualChild.ID, "manual child", fixture.expectedChildStatus)
-	assertWalletOrderStatus(t, db, autoChild.ID, "auto child", fixture.expectedChildStatus)
+	assertWalletOrderStatus(t, db, manualChild.ID, "manual child", fixture.expectedManualStatus)
+	assertWalletOrderStatus(t, db, autoChild.ID, "auto child", fixture.expectedAutoStatus)
 }
 
 func assertWalletOrderStatus(t *testing.T, db *gorm.DB, orderID uint, label, expected string) {
@@ -651,7 +652,8 @@ func TestWalletServiceAdminRefundToWalletParentPartialMixedChildrenStatus(t *tes
 		refundAmount:         decimal.NewFromInt(20),
 		remark:               "混合子订单部分退款",
 		expectedParentStatus: constants.OrderStatusPartiallyRefunded,
-		expectedChildStatus:  constants.OrderStatusPartiallyRefunded,
+		expectedManualStatus: constants.OrderStatusPaid,
+		expectedAutoStatus:   constants.OrderStatusCompleted,
 	})
 }
 
@@ -662,7 +664,8 @@ func TestWalletServiceAdminRefundToWalletParentFullMixedChildrenStatus(t *testin
 		refundAmount:         decimal.NewFromInt(100),
 		remark:               "混合子订单全额退款",
 		expectedParentStatus: constants.OrderStatusRefunded,
-		expectedChildStatus:  constants.OrderStatusRefunded,
+		expectedManualStatus: constants.OrderStatusRefunded,
+		expectedAutoStatus:   constants.OrderStatusRefunded,
 	})
 }
 

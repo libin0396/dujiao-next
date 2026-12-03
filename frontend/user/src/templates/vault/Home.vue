@@ -165,26 +165,30 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ChevronLeft, ChevronRight, PackageOpen, Search, SearchX, Tag, X } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { categoryAPI, postAPI, productAPI } from '../../api'
+import type { PrefetchedCatalogResponse } from '../../api/product'
 import { buildCategoryGroups, type PublicCategory } from '../../utils/category'
 import { getImageUrl } from '../../utils/image'
 import { useLocalized } from '../../composables/useProduct'
 import { useProductList } from '../../composables/useProductList'
 import { useProductListGroups } from '../../composables/useProductListGroups'
 import { usePageSeo } from '../../composables/usePageSeo'
+import { trackFirstPage } from '../../utils/storefrontLoading'
 import { useAppStore } from '../../stores/app'
 import VaultProductCard from './components/VaultProductCard.vue'
 import VaultProductListItem from './components/VaultProductListItem.vue'
 import VaultCategorySidebar from './components/VaultCategorySidebar.vue'
 import VaultBannerHero from './components/VaultBannerHero.vue'
-import ProductQuickBuy from '../../components/ProductQuickBuy.vue'
-import AnnouncementModal from '../../components/AnnouncementModal.vue'
 import { useAnnouncement, type HomeAnnouncement } from '../../composables/useAnnouncement'
+
+const ProductQuickBuy = defineAsyncComponent(() => import('../../components/ProductQuickBuy.vue'))
+
+const AnnouncementModal = defineAsyncComponent(() => import('../../components/AnnouncementModal.vue'))
 
 const route = useRoute()
 const { t } = useI18n()
@@ -239,10 +243,11 @@ const resetFilters = () => {
 }
 
 // ==================== 卡片模式 ====================
-const products = ref<any[]>([])
-const productsLoading = ref(true)
-const posts = ref<any[]>([])
-const topCategories = ref<PublicCategory[]>([])
+const home = !isListMode.value && route.meta.homeBootstrap?.pagination.page_size === 15 ? route.meta.homeBootstrap : undefined
+const products = ref<any[]>(home?.products ?? [])
+const productsLoading = ref(!home)
+const posts = ref<any[]>(home?.posts ?? [])
+const topCategories = ref<PublicCategory[]>(home ? buildCategoryGroups(home.categories).slice(0, 10) : [])
 
 const catColors = [
   'bg-[color:var(--red)] text-white',
@@ -273,10 +278,10 @@ const showAnnouncementIfNeeded = () => {
   }
 }
 
-const loadProducts = async () => {
+const loadProducts = async (prefetched?: PrefetchedCatalogResponse) => {
   productsLoading.value = true
   try {
-    const res = await productAPI.list({ page: 1, page_size: 15 })
+    const res = (await prefetched) ?? (await productAPI.list({ page: 1, page_size: 15 }))
     products.value = res.data.data || []
   } catch (err) {
     console.error('Failed to load products:', err)
@@ -285,9 +290,9 @@ const loadProducts = async () => {
   }
 }
 
-const loadCategories = async () => {
+const loadCategories = async (prefetched?: PrefetchedCatalogResponse) => {
   try {
-    const res = await categoryAPI.list()
+    const res = (await prefetched) ?? (await categoryAPI.list())
     topCategories.value = buildCategoryGroups(res.data.data || []).slice(0, 10)
   } catch (err) {
     console.error('Failed to load categories:', err)
@@ -322,15 +327,22 @@ usePageSeo({
   },
 })
 
-onMounted(async () => {
+const initialize = async () => {
   await appStore.loadConfig()
   if (isListMode.value) {
     await listInitialize()
   } else {
-    await Promise.all([loadProducts(), loadCategories(), loadPosts()])
+    if (!home) {
+      const catalog = route.meta.homeCatalogRequests
+      delete route.meta.homeCatalogRequests
+      const products = catalog?.products?.pageSize === 15 ? catalog.products.response : undefined
+      void loadPosts()
+      await Promise.all([loadProducts(products), loadCategories(catalog?.categories)])
+    }
   }
   showAnnouncementIfNeeded()
-})
+}
+onMounted(() => trackFirstPage(initialize()))
 
 onUnmounted(() => listCleanup())
 </script>

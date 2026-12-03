@@ -19,6 +19,8 @@ export function useGuestOrders() {
   const loading = ref(false)
   const error = ref('')
   const orders = ref<any[]>([])
+  const hasLookupResult = ref(false)
+  let lookupVersion = 0
   const pagination = ref({
     page: 1,
     page_size: 20,
@@ -44,12 +46,16 @@ export function useGuestOrders() {
   }
 
   const clearSaved = () => {
+    lookupVersion++
+    debouncedLoadOrders.cancel()
     clearGuestOrderAuth()
     savedAuth.value = { email: '', order_password: '' }
     email.value = ''
     orderPassword.value = ''
     orderNo.value = ''
     orders.value = []
+    loading.value = false
+    hasLookupResult.value = false
     pagination.value = {
       page: 1,
       page_size: 20,
@@ -70,35 +76,41 @@ export function useGuestOrders() {
   }
 
   const loadOrders = async (page: number) => {
+    const version = ++lookupVersion
+    const orderFilter = orderNo.value
     loading.value = true
+    hasLookupResult.value = false
+    error.value = ''
     try {
       const response = await guestOrderAPI.list({
         email: email.value,
         order_password: orderPassword.value,
-        order_no: orderNo.value || undefined,
+        order_no: orderFilter || undefined,
         page,
         page_size: pagination.value.page_size,
       })
+      if (version !== lookupVersion) return
       orders.value = response.data.data || []
       pagination.value = response.data.pagination || pagination.value
-      if (orderNo.value && orders.value.length === 0) {
+      hasLookupResult.value = true
+      if (orderFilter && orders.value.length === 0) {
         error.value = t('guestOrders.errors.notFound')
       }
     } catch (err: any) {
+      if (version !== lookupVersion) return
       orders.value = []
       error.value = err.message || t('guestOrders.errors.searchFailed')
     } finally {
-      loading.value = false
+      if (version === lookupVersion) loading.value = false
     }
   }
 
   const debouncedLoadOrders = debounceAsync(loadOrders, 300)
 
   const emptyMessage = computed(() => {
-    if (orderNo.value) {
-      return t('guestOrders.emptyOrderNo')
-    }
-    return t('guestOrders.empty')
+    return hasLookupResult.value && !error.value && orders.value.length === 0
+      ? t('guestOrders.empty')
+      : ''
   })
 
   const changePage = (page: number) => {

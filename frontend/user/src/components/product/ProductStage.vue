@@ -10,7 +10,7 @@
     >
       <template v-if="shownImage">
         <img :src="currentImage" alt="" aria-hidden="true" class="absolute inset-0 h-full w-full scale-150 object-cover opacity-50 blur-3xl saturate-150" />
-        <img :src="currentImage" :alt="productTitle" @error="failedImage = currentImage" class="stage-tile relative max-h-full min-h-[55%] max-w-full rounded-2xl object-contain" />
+        <img :src="currentImage" :alt="productTitle" :fetchpriority="currentImage === images[0] ? 'high' : 'auto'" @error="failedImage = currentImage" class="stage-tile relative max-h-full min-h-[55%] max-w-full rounded-2xl object-contain" />
       </template>
       <span v-else class="select-none text-8xl font-black text-[hsl(var(--h)_55%_38%)] md:text-[160px] dark:text-[hsl(var(--h)_60%_76%)]" aria-hidden="true">
         {{ Array.from(productTitle.trim())[0] }}

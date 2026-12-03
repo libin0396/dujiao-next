@@ -311,6 +311,25 @@ func TestVerifyCallbackOwnershipAppIDMismatch(t *testing.T) {
 	}
 }
 
+func TestVerifyCallbackOwnershipChecksConfiguredSeller(t *testing.T) {
+	cfg, err := ParseConfig(map[string]interface{}{
+		"app_id":    "2026000000000000",
+		"seller_id": "2088000000000000",
+	})
+	if err != nil {
+		t.Fatalf("parse config: %v", err)
+	}
+	for _, seller := range []string{"", "2088000000000001", "2088000000000000"} {
+		form := map[string][]string{
+			"app_id":    {cfg.AppID},
+			"seller_id": {seller},
+		}
+		if err := VerifyCallbackOwnership(cfg, form); (err == nil) != (seller == "2088000000000000") {
+			t.Fatalf("unexpected ownership result for seller %q: %v", seller, err)
+		}
+	}
+}
+
 func buildTestConfig(gatewayURL string) *Config {
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

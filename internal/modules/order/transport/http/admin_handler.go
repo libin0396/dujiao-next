@@ -23,10 +23,11 @@ import (
 )
 
 var (
-	ErrOrderNotFound         = errors.New("order not found")
-	ErrOrderStatusInvalid    = errors.New("order status invalid")
-	ErrGuestOrderNotFound    = errors.New("guest order not found")
-	ErrOrderCancelNotAllowed = errors.New("order cancel not allowed")
+	ErrOrderNotFound              = errors.New("order not found")
+	ErrOrderStatusInvalid         = errors.New("order status invalid")
+	ErrGuestOrderNotFound         = errors.New("guest order not found")
+	ErrOrderCancelNotAllowed      = errors.New("order cancel not allowed")
+	ErrOrderPaymentClosurePending = errors.New("payment gateway closure not confirmed")
 )
 
 // OrderListFilter 管理端订单列表过滤。
@@ -437,6 +438,8 @@ func (h *AdminHandler) AdminUpdateOrderStatus(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeNotFound, "error.order_not_found", nil)
 		case errors.Is(err, ErrOrderStatusInvalid):
 			ginutil.RespondError(c, response.CodeBadRequest, "error.order_status_invalid", nil)
+		case errors.Is(err, ErrOrderPaymentClosurePending):
+			ginutil.RespondError(c, response.CodeConflict, "error.order_payment_close_pending", nil)
 		default:
 			ginutil.RespondError(c, response.CodeInternal, "error.order_update_failed", err)
 		}

@@ -306,7 +306,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, LayoutGrid, List, Search, X } from 'lucide-vue-next'
@@ -316,10 +316,11 @@ import { useProductList } from '../../../composables/useProductList'
 import { useProductListGroups } from '../../../composables/useProductListGroups'
 import { useFooterConfig } from '../../../composables/useFooterConfig'
 import AtelierProductCard, { atelierRowColsClass } from './AtelierProductCard.vue'
-import ProductQuickBuy from '../../../components/ProductQuickBuy.vue'
 import PaginationNav from '../../../components/PaginationNav.vue'
 import EmptyState from '../../../components/EmptyState.vue'
 import { Button } from '@/components/ui/button'
+
+const ProductQuickBuy = defineAsyncComponent(() => import('../../../components/ProductQuickBuy.vue'))
 
 const props = withDefaults(defineProps<{
   homeRouteName?: string

@@ -26,8 +26,7 @@ import (
 var alipayLocation = time.FixedZone("CST", 8*3600)
 
 // alipayAdapter 是 alipay 网关的 paymentcontract.GatewayProvider + paymentcontract.GatewayCallbackVerifier 实现。
-// alipay 没有主动查询 API，callback 是同步 form POST（不是 JSON webhook），
-// 所以**不**实现 paymentcontract.GatewayCapturer 和 paymentcontract.GatewayWebhooker。
+// 普通主动收款仍使用支付宝签名回调，关单时单独主动查询交易状态。
 type alipayAdapter struct{}
 
 // NewAlipayAdapter 实例化 alipay adapter。
@@ -37,6 +36,7 @@ func NewAlipayAdapter() paymentcontract.GatewayProvider { return &alipayAdapter{
 var (
 	_ paymentcontract.GatewayProvider         = (*alipayAdapter)(nil)
 	_ paymentcontract.GatewayCallbackVerifier = (*alipayAdapter)(nil)
+	_ paymentcontract.GatewayCloser           = (*alipayAdapter)(nil)
 )
 
 // Type 返回 provider 标识。
@@ -115,6 +115,7 @@ func (a *alipayAdapter) CreatePayment(ctx context.Context, raw jsonmap.JSON, inp
 		Subject:   input.Subject,
 		NotifyURL: input.NotifyURL,
 		ReturnURL: returnURL,
+		ExpiresAt: input.ExpiresAt,
 	}
 	result, err := alipay.CreatePayment(ctx, cfg, native, interactionMode)
 	if err != nil {
@@ -139,6 +140,32 @@ func (a *alipayAdapter) CreatePayment(ctx context.Context, raw jsonmap.JSON, inp
 		AmountSent:   payAmount,
 		CurrencySent: payCurrency,
 	}, nil
+}
+
+func (a *alipayAdapter) ClosePayment(ctx context.Context, raw jsonmap.JSON, orderNo string) error {
+	cfg, err := a.parseConfig(raw, constants.PaymentInteractionQR)
+	if err != nil {
+		return err
+	}
+	closeErr := alipay.Close(ctx, *cfg, orderNo)
+	if closeErr == nil {
+		return nil
+	}
+	trade, queryErr := alipay.QueryTrade(ctx, *cfg, orderNo)
+	if errors.Is(queryErr, alipay.ErrTradeNotFound) {
+		return paymentcontract.ErrGatewayTradeNotFound
+	}
+	if queryErr != nil {
+		return errors.Join(closeErr, queryErr)
+	}
+	switch trade.Status {
+	case "TRADE_CLOSED":
+		return nil
+	case "TRADE_SUCCESS", "TRADE_FINISHED":
+		return paymentcontract.ErrGatewayTradePaid
+	default:
+		return closeErr
+	}
 }
 
 // VerifyCallback 实现 paymentcontract.GatewayCallbackVerifier。alipay 用 form POST，body 参数忽略。

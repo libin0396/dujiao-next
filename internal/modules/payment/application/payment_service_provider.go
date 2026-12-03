@@ -172,6 +172,7 @@ func (s *PaymentService) applyProviderPayment(input CreatePaymentInput, order *o
 		ChannelType:    channel.ChannelType,
 		Extra:          extra,
 		ReturnURLQuery: returnURLQuery,
+		ExpiresAt:      order.ExpiresAt,
 		// 分销站/自定义域名下单时按当前 tenant 域名生成 ReturnURL（主站为空，
 		// 由各 adapter fallback 到 cfg 的 return_url/success_url），再 append ReturnURLQuery。
 		// NotifyURL 留空，始终由各 adapter 从 cfg 读取。
@@ -186,6 +187,9 @@ func (s *PaymentService) applyProviderPayment(input CreatePaymentInput, order *o
 	// 把 result 写回 payment 字段
 	payment.PayURL = strings.TrimSpace(result.RedirectURL)
 	payment.QRCode = strings.TrimSpace(result.QRCodeURL)
+	if providerType == constants.PaymentProviderOfficial && channelType == constants.PaymentChannelTypeAlipay {
+		payment.GatewayExpiresAt = order.ExpiresAt
+	}
 	if result.ProviderRef != "" {
 		payment.ProviderRef = result.ProviderRef
 	}

@@ -18,6 +18,13 @@ export const categoryAPI = {
     list: (params?: any) => api.get('/public/categories', { params }),
 }
 
+export type PrefetchedCatalogResponse = Promise<Awaited<ReturnType<typeof productAPI.list>> | undefined>
+
+export interface HomeCatalogRequests {
+    categories?: PrefetchedCatalogResponse
+    products?: { pageSize: number; response: PrefetchedCatalogResponse }
+}
+
 export const memberLevelAPI = {
     list: () => api.get('/public/member-levels'),
 }

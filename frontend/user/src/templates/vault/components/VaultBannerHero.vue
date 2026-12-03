@@ -10,6 +10,7 @@
           v-if="!bannerLoading && heroImage"
           :src="heroImage"
           :key="heroImage"
+          :fetchpriority="currentBannerIndex === 0 ? 'high' : 'auto'"
           :alt="heroTitle"
           class="absolute inset-0 h-full w-full object-cover"
         />

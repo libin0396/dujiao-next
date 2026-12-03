@@ -291,7 +291,23 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 		if err := web.RegisterAdmin(r, cfg.Web.AdminPath, web.AdminFS()); err != nil {
 			log.Sugar().Fatalf("注册 admin SPA 失败: %v", err)
 		}
-		if err := web.RegisterUser(r, web.UserFS()); err != nil {
+		if err := web.RegisterUser(r, web.UserFS(), func(req *http.Request) *web.HomeData {
+			tenant, err := c.ResellerDomainResolver.ResolveRequest(req.Context(), req)
+			if err != nil || !tenant.IsMain {
+				return nil
+			}
+			data, err := readHomeData(req.Context(), tenant, publicConfigHandler, publicCategoryHandler, publicCatalogHandler, publicContentHandler)
+			if err != nil {
+				log.Sugar().Warnw("storefront_home_bootstrap_failed", "error", err)
+			}
+			return data
+		}, func(req *http.Request) *web.PageData {
+			data, err := readPageData(req, c.ResellerDomainResolver, publicConfigHandler, publicCatalogHandler)
+			if err != nil {
+				log.Sugar().Warnw("storefront_page_bootstrap_failed", "error", err)
+			}
+			return data
+		}); err != nil {
 			log.Sugar().Fatalf("注册 user SPA 失败: %v", err)
 		}
 	}

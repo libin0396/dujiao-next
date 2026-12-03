@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/htmltext"
@@ -328,25 +329,60 @@ func (c *Consumer) handleOrderAutoFulfill(_ context.Context, task *asynq.Task) e
 		logger.Debugw("worker_order_auto_fulfill_skip_invalid_payload", "order_id", payload.OrderID)
 		return nil
 	}
-	_, err := c.FulfillmentService.CreateAuto(payload.OrderID)
+	return c.fulfillOrderAutomatically(payload.OrderID)
+}
+
+func (c *Consumer) fulfillOrderAutomatically(orderID uint) error {
+	_, err := c.FulfillmentService.CreateAuto(orderID)
 	if err != nil {
 		switch {
 		case errors.Is(err, fulfillmentapp.ErrFulfillmentExists):
-			logger.Debugw("worker_order_auto_fulfill_skip_exists", "order_id", payload.OrderID)
+			logger.Debugw("worker_order_auto_fulfill_skip_exists", "order_id", orderID)
 			return nil
 		case errors.Is(err, fulfillmentapp.ErrFulfillmentNotAuto):
-			logger.Debugw("worker_order_auto_fulfill_skip_not_auto", "order_id", payload.OrderID)
+			logger.Debugw("worker_order_auto_fulfill_skip_not_auto", "order_id", orderID)
 			return nil
 		case errors.Is(err, orderapp.ErrOrderStatusInvalid):
-			logger.Debugw("worker_order_auto_fulfill_skip_invalid_status", "order_id", payload.OrderID)
+			logger.Debugw("worker_order_auto_fulfill_skip_invalid_status", "order_id", orderID)
 			return nil
 		case errors.Is(err, orderapp.ErrOrderNotFound):
-			logger.Debugw("worker_order_auto_fulfill_skip_order_not_found", "order_id", payload.OrderID)
+			logger.Debugw("worker_order_auto_fulfill_skip_order_not_found", "order_id", orderID)
 			return nil
 		default:
-			logger.Warnw("worker_order_auto_fulfill_failed", "order_id", payload.OrderID, "error", err)
+			logger.Warnw("worker_order_auto_fulfill_failed", "order_id", orderID, "error", err)
 			return err
 		}
+	}
+	return nil
+}
+
+func (c *Consumer) handleAutoFulfillmentRecovery(ctx context.Context, _ *asynq.Task) error {
+	if !c.autoFulfillmentRecoveryMu.TryLock() {
+		return nil
+	}
+	defer c.autoFulfillmentRecoveryMu.Unlock()
+
+	const batchSize = 50
+	if c.autoFulfillmentAfterID == 0 {
+		// Keep the same cutoff across pages so even a growing backlog eventually wraps.
+		c.autoFulfillmentCutoff = time.Now().UTC().Add(-time.Minute)
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ids, err := c.OrderStore.ListPaidAutoFulfillmentIDs(queryCtx, c.autoFulfillmentAfterID, c.autoFulfillmentCutoff, batchSize)
+	cancel()
+	if err != nil {
+		return err
+	}
+	for _, orderID := range ids {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Failures are logged and stay paid for the next scan. The transaction guards against duplicate delivery.
+		_ = c.fulfillOrderAutomatically(orderID)
+		c.autoFulfillmentAfterID = orderID
+	}
+	if len(ids) < batchSize {
+		c.autoFulfillmentAfterID = 0
 	}
 	return nil
 }

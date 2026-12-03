@@ -1,6 +1,6 @@
 {
   "common": {
-    "siteName": "Dujiao-Next",
+    "siteName": "Digital Store",
     "loading": "Loading...",
     "error": "Error",
     "success": "Success",
@@ -142,7 +142,7 @@
   },
   "home": {
     "hero": {
-      "title": "Dujiao-Next",
+      "title": "Digital Store",
       "subtitle": "Professional Products and Services Provider",
       "cta": "Browse Products",
       "badge": "Next Gen Digital Store"
@@ -292,8 +292,8 @@
   },
   "about": {
     "title": "About Us",
-    "subtitle": "Learn about Dujiao-Next",
-    "introduction": "Dujiao-Next is a professional online studio dedicated to providing high-quality products and services to our customers. Innovation, professionalism, and efficiency are our core values, and we constantly pursue excellence to create value for our customers.",
+    "subtitle": "About our store",
+    "introduction": "Explore our digital products.",
     "ourServices": "Our Services",
     "service1": "Premium Product Recommendations & Sales",
     "service2": "Professional Pre-sales Consulting",
@@ -318,6 +318,7 @@
     "home": "Home",
     "products": "Products",
     "cart": "Cart",
+    "orderLookup": "Orders",
     "me": "Me"
   },
   "personalCenter": {
@@ -1219,9 +1220,8 @@
     "guestEmailPlaceholder": "Email (for order lookup)",
     "guestPasswordPlaceholder": "Order password",
     "guestInstructions": {
-      "title": "Fill Instructions:",
-      "email": "Email: Please provide an email address that can receive emails. After payment, we could send product information and contact you through this email.",
-      "password": "Order Password: Please set a complex password and keep it safe. This password is used for you to query your purchased products through the \"Guest Order Lookup\" menu after purchase."
+      "title": "Save your order password",
+      "password": "After closing this page, use your checkout email and order password to check your order and access your delivery."
     },
     "manualFormTitle": "Required information",
     "manualFormTip": "Manual-delivery information is collected per product. If multiple SKUs of the same product are purchased, fill it once only.",
@@ -1747,17 +1747,16 @@
   },
   "guestOrders": {
     "title": "Guest Order Lookup",
-    "subtitle": "Enter email and order password to view orders",
-    "emailPlaceholder": "Email",
+    "subtitle": "Check payment status, processing progress, and delivery details.",
+    "emailPlaceholder": "Checkout email",
     "passwordPlaceholder": "Order password",
     "orderNoPlaceholder": "Order No (optional)",
     "savedHint": "Saved email: {email}",
     "clearSaved": "Clear saved info",
-    "tip": "Use the email and order password from checkout",
+    "tip": "Use the password you set at checkout. The order number is optional.",
     "search": "Search orders",
     "searching": "Searching...",
-    "empty": "No order records",
-    "emptyOrderNo": "No matching order found",
+    "empty": "No orders found. Check your checkout email and order password.",
     "viewDetails": "View details",
     "payNow": "Pay now",
     "prevPage": "Prev",

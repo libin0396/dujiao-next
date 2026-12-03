@@ -141,8 +141,9 @@ type QueueConfig struct {
 
 // OrderConfig 订单配置
 type OrderConfig struct {
-	PaymentExpireMinutes int `mapstructure:"payment_expire_minutes"`
-	MaxRefundDays        int `mapstructure:"max_refund_days"`
+	PaymentExpireMinutes int  `mapstructure:"payment_expire_minutes"`
+	MaxRefundDays        int  `mapstructure:"max_refund_days"`
+	GuestCheckoutOnly    bool `mapstructure:"guest_checkout_only"`
 }
 
 // EmailConfig 邮件服务配置
@@ -413,6 +414,7 @@ func Load() *Config {
 	viper.SetDefault("email.verify_code.length", 6)
 	viper.SetDefault("order.payment_expire_minutes", 15)
 	viper.SetDefault("order.max_refund_days", 30)
+	viper.SetDefault("order.guest_checkout_only", false)
 	viper.SetDefault("captcha.provider", "none")
 	viper.SetDefault("captcha.scenes.login", false)
 	viper.SetDefault("captcha.scenes.register_send_code", false)

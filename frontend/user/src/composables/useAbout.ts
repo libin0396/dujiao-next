@@ -11,11 +11,6 @@ export function useAbout() {
   const { t, locale } = useI18n()
   const appStore = useAppStore()
 
-  usePageSeo({
-    title: () => t('nav.about'),
-    canonicalPath: () => '/about',
-  })
-
   const aboutConfig = computed(() => appStore.config?.about || null)
   const contactConfig = computed(() => appStore.config?.contact || null)
 
@@ -38,6 +33,10 @@ export function useAbout() {
   }
 
   const heroTitle = computed(() => resolveLocalizedText(aboutConfig.value?.hero?.title))
+  usePageSeo({
+    title: () => heroTitle.value || t('nav.about'),
+    canonicalPath: () => '/about',
+  })
   const heroSubtitle = computed(() => resolveLocalizedText(aboutConfig.value?.hero?.subtitle))
   const introductionText = computed(() => resolveLocalizedText(aboutConfig.value?.introduction))
   const servicesTitle = computed(() => resolveLocalizedText(aboutConfig.value?.services?.title))

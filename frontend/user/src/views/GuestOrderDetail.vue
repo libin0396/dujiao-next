@@ -42,6 +42,7 @@
       </div>
 
       <div v-else-if="viewState === 'detail' && order" class="space-y-6">
+        <GuestOrderHelp v-if="order.paid_at" />
         <div class="theme-float rounded-[22px] bg-card p-5 md:p-6">
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
@@ -413,6 +414,7 @@
 
 <script setup lang="ts">
 import { Copy, Check, Download, Info, Image as ImageIcon } from 'lucide-vue-next'
+import GuestOrderHelp from '../components/checkout/GuestOrderHelp.vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'

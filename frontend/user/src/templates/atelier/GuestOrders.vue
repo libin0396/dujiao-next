@@ -18,19 +18,28 @@
           </Button>
         </div>
 
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
-          <Input v-model="email" type="email" class="h-11 rounded-[12px]" :placeholder="t('guestOrders.emailPlaceholder')" @keydown.enter="handleSearch" />
-          <Input v-model="orderPassword" type="password" class="h-11 rounded-[12px]" :placeholder="t('guestOrders.passwordPlaceholder')" @keydown.enter="handleSearch" />
-          <Input v-model="orderNo" type="text" class="h-11 rounded-[12px]" :placeholder="t('guestOrders.orderNoPlaceholder')" @keydown.enter="handleSearch" />
+        <form class="grid grid-cols-1 items-end gap-3 md:grid-cols-4" @submit.prevent="handleSearch">
+          <label class="grid gap-1.5 text-sm font-medium">
+            {{ t('guestOrders.emailPlaceholder') }}
+            <Input v-model="email" type="email" aria-required="true" autocomplete="section-guest-order email" class="h-11 rounded-[12px]" />
+          </label>
+          <label class="grid gap-1.5 text-sm font-medium">
+            {{ t('guestOrders.passwordPlaceholder') }}
+            <Input v-model="orderPassword" type="password" aria-required="true" autocomplete="section-guest-order current-password" class="h-11 rounded-[12px]" />
+          </label>
+          <label class="grid gap-1.5 text-sm font-medium">
+            {{ t('guestOrders.orderNoPlaceholder') }}
+            <Input v-model="orderNo" type="text" class="h-11 rounded-[12px]" />
+          </label>
           <Button
+            type="submit"
             :disabled="loading"
             class="h-11 rounded-[11px] bg-primary px-6 font-semibold text-primary-foreground shadow-xs hover:bg-primary/90"
-            @click="handleSearch"
           >
             <Search class="h-4 w-4" />
             {{ loading ? t('guestOrders.searching') : t('guestOrders.search') }}
           </Button>
-        </div>
+        </form>
 
         <p class="mt-3 text-xs text-muted-foreground">{{ t('guestOrders.tip') }}</p>
         <Alert v-if="error" variant="destructive" class="mt-4">
@@ -39,13 +48,13 @@
       </section>
 
       <EmptyState
-        v-if="orders.length === 0 && !loading"
+        v-if="orders.length === 0 && !loading && emptyMessage"
         icon="order"
         :description="emptyMessage"
       />
 
       <!-- 精密列表卡片 -->
-      <div v-else class="atelier-card divide-y overflow-hidden rounded-[16px] bg-card">
+      <div v-else-if="orders.length > 0" class="atelier-card divide-y overflow-hidden rounded-[16px] bg-card">
         <article
           v-for="order in orders"
           :key="order.order_no"

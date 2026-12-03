@@ -268,6 +268,7 @@ func (a orderAdminRefundAdapter) AdminManualRefund(input ordertransport.AdminMan
 		Amount:             input.Amount,
 		Remark:             input.Remark,
 		PaymentFeeRefunded: input.PaymentFeeRefunded,
+		RequestID:          input.RequestID,
 	})
 	return order, record, mapOrderTransportError(err)
 }
@@ -286,9 +287,10 @@ type orderAdminWalletRefundAdapter struct {
 
 func (a orderAdminWalletRefundAdapter) AdminRefundToWallet(input ordertransport.AdminRefundToWalletInput) (*orderdomain.Order, *walletdomain.Transaction, *orderdomain.OrderRefundRecord, error) {
 	order, txn, record, err := a.refunds.AdminRefundToWallet(orderrefund.AdminRefundToWalletInput{
-		OrderID: input.OrderID,
-		Amount:  input.Amount,
-		Remark:  input.Remark,
+		OrderID:   input.OrderID,
+		Amount:    input.Amount,
+		Remark:    input.Remark,
+		RequestID: input.RequestID,
 	})
 	return order, txn, record, mapOrderTransportError(err)
 }
@@ -337,14 +339,19 @@ func mapAdminRefundItem(item orderrefund.AdminOrderRefundItem) ordertransport.Ad
 }
 
 type orderPreviewAdapter struct {
-	orders *orderapp.OrderService
+	orders            *orderapp.OrderService
+	guestCheckoutOnly bool
 }
 
 type orderCreateAdapter struct {
-	orders *orderapp.OrderService
+	orders            *orderapp.OrderService
+	guestCheckoutOnly bool
 }
 
 func (a orderCreateAdapter) CreateOrder(input ordertransport.CreateOrderInput) (*orderdomain.Order, error) {
+	if a.guestCheckoutOnly {
+		return nil, ordertransport.ErrMemberCheckoutDisabled
+	}
 	order, err := a.orders.CreateOrder(orderapp.CreateOrderInput{
 		UserID:              input.UserID,
 		Tenant:              input.Tenant,
@@ -417,6 +424,9 @@ func (a orderPaymentCreatorAdapter) CreatePayment(input ordertransport.CreatePay
 }
 
 func (a orderPreviewAdapter) PreviewOrder(input ordertransport.CreateOrderInput) (*ordertransport.OrderPreview, error) {
+	if a.guestCheckoutOnly {
+		return nil, ordertransport.ErrMemberCheckoutDisabled
+	}
 	preview, err := a.orders.PreviewOrder(orderapp.CreateOrderInput{
 		UserID:              input.UserID,
 		Tenant:              input.Tenant,
@@ -517,7 +527,9 @@ func mapOrderTransportError(err error) error {
 		{orderapp.ErrOrderFetchFailed, ordertransport.ErrOrderFetchFailed},
 		{orderapp.ErrGuestOrderNotFound, ordertransport.ErrGuestOrderNotFound},
 		{orderapp.ErrOrderCancelNotAllowed, ordertransport.ErrOrderCancelNotAllowed},
+		{orderapp.ErrOrderPaymentClosurePending, ordertransport.ErrOrderPaymentClosurePending},
 		{orderapp.ErrOrderRefundExpired, ordertransport.ErrOrderRefundExpired},
+		{orderrefund.ErrRefundRequestConflict, ordertransport.ErrRefundRequestConflict},
 		{walletcontract.ErrInvalidAmount, ordertransport.ErrWalletInvalidAmount},
 		{walletcontract.ErrRefundExceeded, ordertransport.ErrWalletRefundExceeded},
 		{walletcontract.ErrNotSupportedForGuest, ordertransport.ErrWalletNotSupportedForGuest},

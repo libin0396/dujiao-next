@@ -51,6 +51,7 @@ type OrderService struct {
 	resellerAccounting      resellerAccountingTransactions
 	riskControlSvc          orderriskcontract.Controller
 	productMappingService   upstreamStockEnsurer
+	paymentCloser           orderPaymentCloser
 	expireMinutes           int
 }
 
@@ -81,6 +82,14 @@ type resellerAccountingTransactions interface {
 // upstreamStockEnsurer 是下单校验依赖的最小 Catalog Mapping 用例端口。
 type upstreamStockEnsurer interface {
 	EnsureUpstreamStockForOrder(localSKUID uint, quantity int) error
+}
+
+type orderPaymentCloser interface {
+	CloseUnpaidAlipay(tx ordercontract.Transaction, orderIDs []uint, contactGateway bool) error
+}
+
+func (s *OrderService) SetPaymentCloser(closer orderPaymentCloser) {
+	s.paymentCloser = closer
 }
 
 // OrderServiceOptions 订单服务构造参数

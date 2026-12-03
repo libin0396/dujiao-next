@@ -4,6 +4,7 @@ package container
 func (c *Container) wireServiceDependencies() {
 	c.UserAuthService.SetMemberLevelService(c.MemberLevelService)
 	c.OrderRefundService.SetResellerAccounting(c.ResellerAccountingLedger)
+	c.OrderService.SetPaymentCloser(c.PaymentService)
 	c.PaymentService.SetMemberLevelService(c.MemberLevelService)
 	c.PaymentService.SetProcurementService(c.ProcurementOrderService)
 	c.PaymentService.SetDownstreamCallbackService(c.DownstreamCallbackService)

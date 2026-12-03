@@ -17,15 +17,24 @@
             {{ t('guestOrders.clearSaved') }}
           </Button>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Input v-model="email" type="email" class="h-11" :placeholder="t('guestOrders.emailPlaceholder')" />
-          <Input v-model="orderPassword" type="password" class="h-11" :placeholder="t('guestOrders.passwordPlaceholder')" />
-          <Input v-model="orderNo" type="text" class="h-11" :placeholder="t('guestOrders.orderNoPlaceholder')" />
-          <Button @click="handleSearch" :disabled="loading" class="h-11 px-6 rounded-full bg-foreground font-semibold text-background hover:bg-foreground/85">
+        <form class="grid grid-cols-1 items-end gap-4 md:grid-cols-4" @submit.prevent="handleSearch">
+          <label class="grid gap-1.5 text-sm font-medium">
+            {{ t('guestOrders.emailPlaceholder') }}
+            <Input v-model="email" type="email" aria-required="true" autocomplete="section-guest-order email" class="h-11" />
+          </label>
+          <label class="grid gap-1.5 text-sm font-medium">
+            {{ t('guestOrders.passwordPlaceholder') }}
+            <Input v-model="orderPassword" type="password" aria-required="true" autocomplete="section-guest-order current-password" class="h-11" />
+          </label>
+          <label class="grid gap-1.5 text-sm font-medium">
+            {{ t('guestOrders.orderNoPlaceholder') }}
+            <Input v-model="orderNo" type="text" class="h-11" />
+          </label>
+          <Button type="submit" :disabled="loading" class="h-11 px-6 rounded-full bg-foreground font-semibold text-background hover:bg-foreground/85">
             <Search class="h-4 w-4" />
             {{ loading ? t('guestOrders.searching') : t('guestOrders.search') }}
           </Button>
-        </div>
+        </form>
         <p class="text-xs text-muted-foreground mt-3">{{ t('guestOrders.tip') }}</p>
         <Alert v-if="error" variant="destructive" class="mt-4">
           <AlertDescription>{{ error }}</AlertDescription>
@@ -33,12 +42,12 @@
       </div>
 
       <EmptyState
-        v-if="orders.length === 0 && !loading"
+        v-if="orders.length === 0 && !loading && emptyMessage"
         icon="order"
         :description="emptyMessage"
       />
 
-      <div v-else class="space-y-4">
+      <div v-else-if="orders.length > 0" class="space-y-4">
         <div v-for="order in orders" :key="order.order_no"
           class="theme-float rounded-[22px] bg-card p-5 md:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>

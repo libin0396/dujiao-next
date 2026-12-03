@@ -81,10 +81,10 @@
             :manual-field-error="manualFieldError"
           />
 
-          <section v-if="!userAuthStore.isAuthenticated" class="atelier-card rounded-[16px] bg-card p-5 md:p-6">
+          <section v-if="!isMemberCheckout" class="atelier-card rounded-[16px] bg-card p-5 md:p-6">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3.5">
-              <h2 class="text-base font-bold tracking-[-0.015em]">{{ t('checkout.modeTitle') }}</h2>
-              <div class="inline-flex rounded-full bg-secondary p-1 text-xs font-semibold">
+              <h2 class="text-base font-bold tracking-[-0.015em]">{{ t(guestCheckoutOnly ? 'checkout.guestPurchase' : 'checkout.modeTitle') }}</h2>
+              <div v-if="!guestCheckoutOnly" class="inline-flex rounded-full bg-secondary p-1 text-xs font-semibold">
                 <button
                   type="button"
                   class="h-8 rounded-full px-3.5 transition-colors"
@@ -105,8 +105,8 @@
 
             <template v-if="checkoutMode === 'guest'">
               <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                <Input v-model="guestEmail" type="email" class="h-11 rounded-[12px]" :placeholder="t('checkout.guestEmailPlaceholder')" />
-                <Input v-model="guestPassword" type="password" class="h-11 rounded-[12px]" :placeholder="t('checkout.guestPasswordPlaceholder')" />
+                <Input v-model="guestEmail" type="email" autocomplete="email" :aria-label="t('checkout.guestEmailPlaceholder')" class="h-11 rounded-[12px]" :placeholder="t('checkout.guestEmailPlaceholder')" />
+                <Input v-model="guestPassword" type="password" autocomplete="new-password" aria-describedby="guest-order-password-help" :aria-label="t('checkout.guestPasswordPlaceholder')" class="h-11 rounded-[12px]" :placeholder="t('checkout.guestPasswordPlaceholder')" />
               </div>
               <p v-if="guestEmail && !guestEmailValid" class="mt-2 text-xs text-destructive">{{ t('error.email_invalid') }}</p>
 
@@ -127,13 +127,7 @@
                 />
               </div>
 
-              <div class="mt-4 rounded-[14px] border bg-background px-4 py-3 text-xs text-muted-foreground">
-                <p class="font-semibold text-foreground">{{ t('checkout.guestInstructions.title') }}</p>
-                <ul class="mt-1.5 list-disc space-y-1 pl-4">
-                  <li>{{ t('checkout.guestInstructions.email') }}</li>
-                  <li>{{ t('checkout.guestInstructions.password') }}</li>
-                </ul>
-              </div>
+              <GuestOrderHelp class="mt-4" />
             </template>
           </section>
 
@@ -292,6 +286,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import GuestOrderHelp from '../../components/checkout/GuestOrderHelp.vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Check } from 'lucide-vue-next'
 import { pageAlertVariant, pageAlertToneClass } from '../../utils/alerts'
@@ -311,7 +306,7 @@ import { useCheckout } from '../../composables/useCheckout'
 const { t } = useI18n()
 
 const {
-  userAuthStore, getLocalizedText, formatPrice, getImageUrl,
+  guestCheckoutOnly, isMemberCheckout, getLocalizedText, formatPrice, getImageUrl,
   isBuyNowMode, cartItems, totalItems, cartItemKey, checkoutItemImage, itemSkuDisplay,
   itemStockExceeded, itemStockHint,
   checkoutItemCurrency, checkoutItemPriceParts, checkoutItemOriginalPriceParts, checkoutItemHasPriceDiscount,

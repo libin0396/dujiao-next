@@ -1,10 +1,18 @@
 package httpserver
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/dujiao-next/internal/app/container"
 	"github.com/dujiao-next/internal/app/httpserver/middleware"
 	affiliatebootstrap "github.com/dujiao-next/internal/bootstrap/affiliate"
 	"github.com/dujiao-next/internal/config"
+	"github.com/dujiao-next/internal/constants"
 	affiliatetransport "github.com/dujiao-next/internal/modules/affiliate/transport/http"
 	apicredentialtransport "github.com/dujiao-next/internal/modules/apicredential/transport/http"
 	auditlogtransport "github.com/dujiao-next/internal/modules/auditlog/transport/http"
@@ -12,16 +20,21 @@ import (
 	carttransport "github.com/dujiao-next/internal/modules/cart/transport/http"
 	categoryhttp "github.com/dujiao-next/internal/modules/catalog/category/transport/http"
 	producthttp "github.com/dujiao-next/internal/modules/catalog/product/transport/http"
+	productpresenter "github.com/dujiao-next/internal/modules/catalog/product/transport/presenter"
 	contenttransport "github.com/dujiao-next/internal/modules/content/transport/http"
+	contentpresenter "github.com/dujiao-next/internal/modules/content/transport/presenter"
 	giftcardtransport "github.com/dujiao-next/internal/modules/giftcard/transport/http"
 	userauthtransport "github.com/dujiao-next/internal/modules/identity/userauth/transport/http"
 	memberleveltransport "github.com/dujiao-next/internal/modules/memberlevel/transport/http"
 	ordertransport "github.com/dujiao-next/internal/modules/order/transport/http"
 	paymenttransport "github.com/dujiao-next/internal/modules/payment/transport/http"
 	paymentcallbacktransport "github.com/dujiao-next/internal/modules/payment/transport/http/callback"
+	reseller "github.com/dujiao-next/internal/modules/reseller/contract"
 	resellertransport "github.com/dujiao-next/internal/modules/reseller/transport/http/user"
 	publicconfigtransport "github.com/dujiao-next/internal/modules/settings/transport/http/public"
 	wallettransport "github.com/dujiao-next/internal/modules/wallet/transport/http"
+	"github.com/dujiao-next/internal/shared/jsonmap"
+	"github.com/dujiao-next/internal/web"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -176,4 +189,96 @@ func registerPaymentCallbackRoutes(apiV1 *gin.RouterGroup, callbackHandler *paym
 	paymentcallbacktransport.RegisterRoutes(callbacks, callbackHandler)
 	paymenttransport.RegisterWebhookRoutes(callbacks, webhookHandler)
 	paymenttransport.RegisterEpayRedirectRoute(callbacks, epayRedirectHandler)
+}
+
+func readHomeData(ctx context.Context, tenant reseller.TenantContext, config *publicconfigtransport.Handler, categories *categoryhttp.PublicHandler, catalog *producthttp.PublicHandler, content *contenttransport.PublicHandler) (*web.HomeData, error) {
+	var result web.HomeData
+	var configErr, categoryErr, bannerErr error
+	var reads sync.WaitGroup
+	reads.Go(func() { result.Categories, categoryErr = categories.ListPublic() })
+	reads.Go(func() {
+		result.Banners, bannerErr = content.ListPublicBanners(ctx, constants.BannerPositionHomeHero, 5)
+	})
+	result.Config, configErr = config.ReadConfig(ctx, tenant)
+	if configErr == nil {
+		result.Template, _ = result.Config[constants.SettingFieldStorefrontTemplate].(string)
+		pageSize, postLimit := 24, 4
+		switch result.Template {
+		case constants.StorefrontTemplateVault:
+			pageSize, postLimit = 15, 3
+			if result.Config["template_mode"] == "list" {
+				pageSize, postLimit = 20, 0
+			}
+		case constants.StorefrontTemplateAtelier:
+		default:
+			result.Template = constants.StorefrontTemplateClassic
+		}
+		var productErr, postErr error
+		reads.Go(func() {
+			result.Products, result.Pagination, productErr = catalog.ListPublic(tenant, "", "", 1, pageSize)
+		})
+		result.Posts, postErr = readHomePosts(ctx, content, result.Config, postLimit)
+		reads.Wait()
+		if err := errors.Join(productErr, postErr, categoryErr, bannerErr); err != nil {
+			return nil, err
+		}
+	} else {
+		reads.Wait()
+		return nil, configErr
+	}
+	for i := range result.Products {
+		result.Products[i].Content, result.Products[i].SeoMeta = nil, nil
+	}
+	result.Config["server_time"] = time.Now().UnixMilli()
+	return &result, nil
+}
+
+func readHomePosts(ctx context.Context, content *contenttransport.PublicHandler, config map[string]interface{}, limit int) ([]contentpresenter.PostResp, error) {
+	nav, _ := config["nav_config"].(map[string]interface{})
+	if stored, ok := config["nav_config"].(jsonmap.JSON); ok {
+		nav = stored
+	}
+	builtin, _ := nav["builtin"].(map[string]interface{})
+	blog, notice := builtin["blog"] != false, builtin["notice"] != false
+	if limit == 0 || (!blog && !notice) {
+		return []contentpresenter.PostResp{}, nil
+	}
+	var postType string
+	if !blog {
+		postType = constants.PostTypeNotice
+	} else if !notice {
+		postType = constants.PostTypeBlog
+	}
+	posts, _, err := content.ListPublicPosts(ctx, postType, "", 1, limit)
+	for i := range posts {
+		posts[i].Content = nil
+	}
+	return posts, err
+}
+
+type pageConfigReader interface {
+	ReadConfig(context.Context, reseller.TenantContext) (map[string]interface{}, error)
+}
+
+type pageProductReader interface {
+	ReadPublicDetail(context.Context, reseller.TenantContext, string) (productpresenter.Product, error)
+}
+
+func readPageData(req *http.Request, resolver middleware.ResellerTenantResolver, config pageConfigReader, catalog pageProductReader) (*web.PageData, error) {
+	tenant, err := resolver.ResolveRequest(req.Context(), req)
+	if err != nil || !tenant.IsMain {
+		return nil, nil
+	}
+	publicConfig, err := config.ReadConfig(req.Context(), tenant)
+	if err != nil {
+		return nil, err
+	}
+	data := &web.PageData{Config: publicConfig}
+	if slug, ok := strings.CutPrefix(req.URL.Path, "/products/"); ok && slug != "" && !strings.Contains(slug, "/") {
+		if product, err := catalog.ReadPublicDetail(req.Context(), tenant, slug); err == nil {
+			data.Product = &product
+		}
+		data.Config["server_time"] = time.Now().UnixMilli()
+	}
+	return data, nil
 }

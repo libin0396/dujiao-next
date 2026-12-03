@@ -1,13 +1,26 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { ref } from 'vue'
+import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import { useUserAuthStore } from '../stores/userAuth'
 import { useAppStore } from '../stores/app'
 import { useTelegramMiniAppStore } from '../stores/telegramMiniApp'
+import { categoryAPI, productAPI, type HomeCatalogRequests } from '../api/product'
+import i18n from '../i18n'
 import { captureAffiliateFromRoute } from '../utils/affiliate'
-import { templateView } from '../templates/registry'
+import { getActiveTemplate, rememberTemplate, templateView } from '../templates/registry'
+import { navigationServerClock, takeHomeBootstrap, takePageBootstrap, type BootstrappedProduct, type HomeBootstrap } from '../utils/homeBootstrap'
 import { GOOGLE_REDIRECT_FRONTEND_CALLBACK_PATH } from '../utils/googleRedirect'
 import { waitForListScrollSignal } from '../utils/listScrollSignal'
+import { createNavigationLoading } from '../utils/storefrontLoading'
 
 type RouteComponentLoader = () => Promise<unknown>
+
+declare module 'vue-router' {
+    interface RouteMeta {
+        homeCatalogRequests?: HomeCatalogRequests
+        homeBootstrap?: HomeBootstrap
+        pageProduct?: BootstrappedProduct
+    }
+}
 
 const homeViewLoader: RouteComponentLoader = () => import('../views/Home.vue')
 const productsViewLoader: RouteComponentLoader = () => import('../views/Products.vue')
@@ -337,15 +350,48 @@ const router = createRouter({
 })
 
 // Navigation Guard
-router.beforeEach(async (to, _from, next) => {
+export const navigationLoading = ref(false)
+const loading = createNavigationLoading((visible) => { navigationLoading.value = visible })
+router.beforeEach(async (to, from, next) => {
+    if (from !== START_LOCATION && to.path !== from.path) loading.start(to)
     const userAuthStore = useUserAuthStore()
     const appStore = useAppStore()
     void captureAffiliateFromRoute(to)
+
+    const firstHome = from === START_LOCATION && to.name === 'home' && !('q' in to.query) && !('page' in to.query)
+    const home = firstHome ? takeHomeBootstrap(document) : undefined
+    const page = from === START_LOCATION && !home ? takePageBootstrap(document, window.location.pathname) : undefined
+    const config = home?.config ?? page?.config
+    if (config) {
+        const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+        const { clientReference, serverTime } = navigationServerClock(navigation, performance.timeOrigin, Date.now())
+        appStore.applyConfig(config, clientReference, serverTime)
+    }
+    if (page?.product && to.name === 'product-detail') to.meta.pageProduct = page.product
+    if (home) {
+        rememberTemplate(home.template)
+        const template = getActiveTemplate()
+        const pageSize = template === 'vault' ? (appStore.config.template_mode === 'list' ? 20 : 15) : 24
+        if (home.template === template && home.pagination.page_size === pageSize) {
+            to.meta.homeBootstrap = home
+        }
+    }
+    const catalog: HomeCatalogRequests | undefined = firstHome && !to.meta.homeBootstrap ? {} : undefined
+    if (catalog && appStore.locale === i18n.global.locale.value) {
+        catalog.categories = categoryAPI.list().catch(() => undefined)
+    }
 
     // Ensure config is loaded before checking template mode
     if (!appStore.config) {
         await appStore.loadConfig()
     }
+
+    if (catalog && appStore.config && appStore.locale === i18n.global.locale.value) {
+        catalog.categories ??= categoryAPI.list().catch(() => undefined)
+        const pageSize = getActiveTemplate() === 'vault' ? (appStore.config.template_mode === 'list' ? 20 : 15) : 24
+        catalog.products = { pageSize, response: productAPI.list({ page: 1, page_size: pageSize }).catch(() => undefined) }
+    }
+    if (catalog) to.meta.homeCatalogRequests = catalog
 
     if (to.meta.requiresUserAuth) {
         if (!userAuthStore.isAuthenticated) {
@@ -370,7 +416,9 @@ router.beforeEach(async (to, _from, next) => {
 })
 
 // Update SEO on route change
-router.afterEach(() => {
+router.afterEach((to) => {
+    loading.finish(to)
+    if (to.name !== 'home') document.getElementById('dj-home-schema')?.remove()
     const appStore = useAppStore()
     const telegramMiniAppStore = useTelegramMiniAppStore()
     appStore.applySEO()
@@ -382,5 +430,6 @@ router.afterEach(() => {
         void router.push('/')
     })
 })
+router.onError((_error, to) => loading.finish(to))
 
 export default router

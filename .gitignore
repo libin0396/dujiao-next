@@ -6,6 +6,7 @@ uploads
 *.db
 *.log
 .env
+/tls/
 .DS_Store
 node_modules/
 # Added by goreleaser init:

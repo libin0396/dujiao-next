@@ -98,6 +98,27 @@ func (tx transaction) ResellerAccounting() resellercontract.AccountingLedgerStor
 	return resellergormstore.New(tx.db)
 }
 
+func (tx transaction) ListAlipayCloseAttempts(orderIDs []uint) ([]ordercontract.AlipayCloseAttempt, error) {
+	var attempts []ordercontract.AlipayCloseAttempt
+	err := tx.db.Table("payments").
+		Select("payments.*, orders.order_no AS local_order_no, payment_channels.config_json AS channel_config").
+		Joins("JOIN orders ON orders.id = payments.order_id").
+		Joins("LEFT JOIN payment_channels ON payment_channels.id = payments.channel_id").
+		Where("payments.deleted_at IS NULL AND payments.gateway_closed_at IS NULL AND payments.order_id IN ? AND payments.provider_type = ? AND payments.channel_type = ?",
+			orderIDs, constants.PaymentProviderOfficial, constants.PaymentChannelTypeAlipay).
+		Order("payments.id").Find(&attempts).Error
+	return attempts, err
+}
+
+func (tx transaction) ConfirmAlipayAttemptClosed(paymentID uint, closedAt time.Time) error {
+	return tx.db.Model(&paymentdomain.Payment{}).Where("id = ?", paymentID).Updates(map[string]interface{}{
+		"gateway_closed_at": closedAt,
+		"status":            constants.PaymentStatusExpired,
+		"expired_at":        closedAt,
+		"updated_at":        closedAt,
+	}).Error
+}
+
 func (tx transaction) ExpirePendingPaymentsByOrderIDs(orderIDs []uint, expiredAt time.Time) (int64, error) {
 	if len(orderIDs) == 0 {
 		return 0, nil

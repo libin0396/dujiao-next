@@ -177,7 +177,7 @@ func TestIsTransitionAllowedRefunded(t *testing.T) {
 	}
 }
 
-func TestUpdateOrderStatusParentToPartiallyRefundedSyncsChildren(t *testing.T) {
+func TestUpdateOrderStatusParentToPartiallyRefundedPreservesChildren(t *testing.T) {
 	dsn := fmt.Sprintf("file:order_service_parent_partial_refund_%d?mode=memory&cache=shared", time.Now().UnixNano())
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	if err != nil {
@@ -261,25 +261,102 @@ func TestUpdateOrderStatusParentToPartiallyRefundedSyncsChildren(t *testing.T) {
 	if len(updated.Children) != 2 {
 		t.Fatalf("expected 2 children in updated order, got: %d", len(updated.Children))
 	}
-	for _, child := range updated.Children {
-		if child.Status != constants.OrderStatusPartiallyRefunded {
-			t.Fatalf("expected child partially_refunded, got: %s", child.Status)
-		}
+	if updated.Children[0].Status != constants.OrderStatusDelivered || updated.Children[1].Status != constants.OrderStatusCompleted {
+		t.Fatalf("expected unchanged child statuses, got: %s, %s", updated.Children[0].Status, updated.Children[1].Status)
 	}
 
 	var reloadedA orderdomain.Order
 	if err := db.First(&reloadedA, childA.ID).Error; err != nil {
 		t.Fatalf("reload childA failed: %v", err)
 	}
-	if reloadedA.Status != constants.OrderStatusPartiallyRefunded {
-		t.Fatalf("expected childA partially_refunded, got: %s", reloadedA.Status)
+	if reloadedA.Status != constants.OrderStatusDelivered {
+		t.Fatalf("expected childA delivered, got: %s", reloadedA.Status)
 	}
 	var reloadedB orderdomain.Order
 	if err := db.First(&reloadedB, childB.ID).Error; err != nil {
 		t.Fatalf("reload childB failed: %v", err)
 	}
-	if reloadedB.Status != constants.OrderStatusPartiallyRefunded {
-		t.Fatalf("expected childB partially_refunded, got: %s", reloadedB.Status)
+	if reloadedB.Status != constants.OrderStatusCompleted {
+		t.Fatalf("expected childB completed, got: %s", reloadedB.Status)
+	}
+}
+
+func TestSyncParentStatusPreservesMoneyRefundWhileChildrenProgress(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:sync_parent_refund_%d?mode=memory&cache=shared", time.Now().UnixNano())), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&orderdomain.Order{}, &orderdomain.OrderItem{}, &fulfillmentdomain.Fulfillment{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	parent := orderdomain.Order{OrderNo: "SYNC-REFUND", Status: constants.OrderStatusPartiallyRefunded,
+		TotalAmount: money.FromDecimal(decimal.NewFromInt(100)), RefundedAmount: money.FromDecimal(decimal.NewFromInt(20)), PaidAt: &now}
+	if err := db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	children := []orderdomain.Order{
+		{OrderNo: "SYNC-REFUND-1", ParentID: &parent.ID, Status: constants.OrderStatusDelivered},
+		{OrderNo: "SYNC-REFUND-2", ParentID: &parent.ID, Status: constants.OrderStatusPaid},
+	}
+	if err := db.Create(&children).Error; err != nil {
+		t.Fatal(err)
+	}
+	store := ordergormstore.New(db, "test-guest-credential-secret-with-32-bytes")
+	got, err := SyncParentStatus(store, parent.ID, now)
+	if err != nil || got != constants.OrderStatusPartiallyRefunded {
+		t.Fatalf("parent sync = %q, %v, want partially_refunded", got, err)
+	}
+	var stored orderdomain.Order
+	if err := db.First(&stored, parent.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != constants.OrderStatusPartiallyRefunded {
+		t.Fatalf("stored parent status = %q, want partially_refunded", stored.Status)
+	}
+}
+
+func TestLazyRefreshDoesNotOverwriteNewerRefund(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:stale_refund_%d?mode=memory&cache=shared", time.Now().UnixNano())), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&orderdomain.Order{}, &orderdomain.OrderItem{}, &fulfillmentdomain.Fulfillment{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	parent := orderdomain.Order{OrderNo: "STALE-REFUND", Status: constants.OrderStatusPartiallyDelivered,
+		TotalAmount: money.FromDecimal(decimal.NewFromInt(100)), PaidAt: &now}
+	if err := db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	child := orderdomain.Order{OrderNo: "STALE-REFUND-1", ParentID: &parent.ID, Status: constants.OrderStatusDelivered}
+	if err := db.Create(&child).Error; err != nil {
+		t.Fatal(err)
+	}
+	store := ordergormstore.New(db, "test-guest-credential-secret-with-32-bytes")
+	stale, err := store.GetByID(parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&parent).Updates(map[string]interface{}{
+		"status": constants.OrderStatusRefunded, "refunded_amount": money.FromDecimal(decimal.NewFromInt(100)),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&child).Update("status", constants.OrderStatusRefunded).Error; err != nil {
+		t.Fatal(err)
+	}
+	service := NewOrderService(OrderServiceOptions{OrderStore: store})
+	if err := service.ensureOrderRefundStatusSynced(stale); err != nil {
+		t.Fatal(err)
+	}
+	var stored orderdomain.Order
+	if err := db.First(&stored, parent.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stale.Status != constants.OrderStatusRefunded || stored.Status != constants.OrderStatusRefunded {
+		t.Fatalf("refund was overwritten: response=%q stored=%q", stale.Status, stored.Status)
 	}
 }
 

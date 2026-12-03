@@ -28,6 +28,7 @@ import { resolveSkuCodeFromSnapshot, resolveSkuSpecFromSnapshot } from '@/utils/
 import { adminUrl } from '@/utils/adminBase'
 import { confirmAction } from '@/utils/confirm'
 import { buildItemRefundAllocation, calcItemProfit, toNumber } from '@/utils/orderProfit'
+import { clearPendingOrderRefund, readPendingOrderRefund, savePendingOrderRefund, type PendingOrderRefund } from '@/utils/pendingOrderRefund'
 
 const props = defineProps<{
   modelValue: boolean
@@ -65,6 +66,8 @@ const manualRefundForm = reactive({
   reason: '',
   paymentFeeRefunded: true,
 })
+const pendingRefund = ref<PendingOrderRefund | null>(null)
+const refundStorageError = ref(false)
 const manualConfirmSubmitting = ref(false)
 const manualConfirmError = ref('')
 const manualConfirmSuccess = ref('')
@@ -407,6 +410,7 @@ const canManualRefund = (order: AdminOrder | null) => {
 
 const shouldShowRefundCard = (order: AdminOrder | null) => {
   if (!order) return false
+  if (pendingRefund.value?.orderId === order.id) return true
   if (!isPaidOrder(order)) return false
   if (order.status === 'canceled') return false
   if (isOrderRefundWindowExpired(order)) return false
@@ -418,7 +422,60 @@ const canSelectWalletRefundTab = (order: AdminOrder | null) => Boolean(order?.us
 const defaultRefundTab = (order: AdminOrder | null): 'manual' | 'wallet' => (canSelectWalletRefundTab(order) ? 'wallet' : 'manual')
 
 const ensureRefundTabAvailable = (order: AdminOrder | null) => {
-  refundTab.value = defaultRefundTab(order)
+  const pending = pendingRefund.value
+  refundTab.value = pending && pending.orderId === order?.id ? pending.kind : defaultRefundTab(order)
+}
+
+const loadPendingRefund = (order: AdminOrder) => {
+  try {
+    pendingRefund.value = readPendingOrderRefund()
+    refundStorageError.value = false
+    const pending = pendingRefund.value
+    if (!pending || pending.orderId !== order.id) return
+    refundTab.value = pending.kind
+    if (pending.kind === 'wallet') {
+      refundForm.amount = pending.payload.amount
+      refundForm.remark = pending.payload.remark || ''
+    } else {
+      manualRefundForm.amount = pending.payload.amount
+      manualRefundForm.reason = pending.payload.remark || ''
+      manualRefundForm.paymentFeeRefunded = Boolean(pending.payload.payment_fee_refunded)
+    }
+  } catch {
+    refundStorageError.value = true
+  }
+}
+
+const isPendingRefund = (order: AdminOrder | null, kind: 'manual' | 'wallet') => {
+  const pending = pendingRefund.value
+  return Boolean(pending && pending.orderId === order?.id && pending.kind === kind)
+}
+
+const refundBlocked = (order: AdminOrder | null, kind: 'manual' | 'wallet') =>
+  refundStorageError.value || Boolean(pendingRefund.value && !isPendingRefund(order, kind))
+
+const newRefundRequestId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
+
+const persistPendingRefund = (pending: PendingOrderRefund) => {
+  savePendingOrderRefund(pending)
+  pendingRefund.value = pending
+}
+
+const finishPendingRefund = (requestId: string) => {
+  clearPendingOrderRefund(requestId)
+  pendingRefund.value = readPendingOrderRefund()
+}
+
+const handleRefundError = (error: unknown, requestId: string, firstAttempt: boolean) => {
+  const statusCode = (error as { statusCode?: number })?.statusCode
+  if (firstAttempt && statusCode !== undefined && statusCode >= 400 && statusCode < 500) {
+    try {
+      finishPendingRefund(requestId)
+    } catch {
+      refundStorageError.value = true
+    }
+  }
 }
 
 const resetRefundForm = () => {
@@ -519,9 +576,11 @@ const fetchOrderDetail = async (orderId: number) => {
 
 const submitRefundToWallet = async () => {
   if (!selectedOrder.value) return
+  const orderId = Number(selectedOrder.value.id)
   refundError.value = ''
   refundSuccess.value = ''
-  if (!canRefundToWallet(selectedOrder.value)) {
+  if (refundBlocked(selectedOrder.value, 'wallet')) return
+  if (!isPendingRefund(selectedOrder.value, 'wallet') && !canRefundToWallet(selectedOrder.value)) {
     refundError.value = t('admin.orders.refundNoRemaining')
     return
   }
@@ -531,23 +590,33 @@ const submitRefundToWallet = async () => {
     refundError.value = t('admin.orders.refundInvalidAmount')
     return
   }
-  if (value > refundableAmountValue(selectedOrder.value)) {
+  if (!isPendingRefund(selectedOrder.value, 'wallet') && value > refundableAmountValue(selectedOrder.value)) {
     refundError.value = t('admin.orders.refundExceeded')
     return
   }
 
   refundSubmitting.value = true
+  let requestId = ''
+  let firstAttempt = false
   try {
-    await adminAPI.refundOrderToWallet(Number(selectedOrder.value.id), {
-      amount,
-      remark: refundForm.remark.trim() || undefined,
-    })
+    let pending = pendingRefund.value
+    if (!pending) {
+      pending = { orderId, kind: 'wallet', payload: { amount, remark: refundForm.remark.trim() || undefined, request_id: newRefundRequestId() } }
+      persistPendingRefund(pending)
+      firstAttempt = true
+    }
+    if (pending.kind !== 'wallet' || pending.orderId !== orderId) return
+    requestId = pending.payload.request_id
+    await adminAPI.refundOrderToWallet(orderId, pending.payload)
+    finishPendingRefund(requestId)
     refundSuccess.value = t('admin.orders.refundSuccess')
     refundForm.amount = ''
     refundForm.remark = ''
-    await fetchOrderDetail(Number(selectedOrder.value.id))
+    await fetchOrderDetail(orderId)
     emit('refresh')
   } catch (err: any) {
+    if (requestId) handleRefundError(err, requestId, firstAttempt)
+    else refundStorageError.value = true
     refundError.value = err?.message || t('admin.orders.refundFailed')
   } finally {
     refundSubmitting.value = false
@@ -556,9 +625,11 @@ const submitRefundToWallet = async () => {
 
 const submitManualRefund = async () => {
   if (!selectedOrder.value) return
+  const orderId = Number(selectedOrder.value.id)
   manualRefundError.value = ''
   manualRefundSuccess.value = ''
-  if (!canManualRefund(selectedOrder.value)) {
+  if (refundBlocked(selectedOrder.value, 'manual')) return
+  if (!isPendingRefund(selectedOrder.value, 'manual') && !canManualRefund(selectedOrder.value)) {
     manualRefundError.value = t('admin.orders.refundNoRemaining')
     return
   }
@@ -568,25 +639,34 @@ const submitManualRefund = async () => {
     manualRefundError.value = t('admin.orders.refundInvalidAmount')
     return
   }
-  if (value > refundableAmountValue(selectedOrder.value)) {
+  if (!isPendingRefund(selectedOrder.value, 'manual') && value > refundableAmountValue(selectedOrder.value)) {
     manualRefundError.value = t('admin.orders.refundExceeded')
     return
   }
 
   manualRefundSubmitting.value = true
+  let requestId = ''
+  let firstAttempt = false
   try {
-    await adminAPI.manualRefundOrder(Number(selectedOrder.value.id), {
-      amount,
-      remark: manualRefundForm.reason.trim() || undefined,
-      payment_fee_refunded: manualRefundForm.paymentFeeRefunded,
-    })
+    let pending = pendingRefund.value
+    if (!pending) {
+      pending = { orderId, kind: 'manual', payload: { amount, remark: manualRefundForm.reason.trim() || undefined, payment_fee_refunded: manualRefundForm.paymentFeeRefunded, request_id: newRefundRequestId() } }
+      persistPendingRefund(pending)
+      firstAttempt = true
+    }
+    if (pending.kind !== 'manual' || pending.orderId !== orderId) return
+    requestId = pending.payload.request_id
+    await adminAPI.manualRefundOrder(orderId, pending.payload)
+    finishPendingRefund(requestId)
     manualRefundSuccess.value = t('admin.orders.manualRefundSuccess')
     manualRefundForm.amount = ''
     manualRefundForm.reason = ''
     manualRefundForm.paymentFeeRefunded = true
-    await fetchOrderDetail(Number(selectedOrder.value.id))
+    await fetchOrderDetail(orderId)
     emit('refresh')
   } catch (err: any) {
+    if (requestId) handleRefundError(err, requestId, firstAttempt)
+    else refundStorageError.value = true
     manualRefundError.value = err?.message || t('admin.orders.refundFailed')
   } finally {
     manualRefundSubmitting.value = false
@@ -594,6 +674,7 @@ const submitManualRefund = async () => {
 }
 
 const handleClose = () => {
+  if (refundSubmitting.value || manualRefundSubmitting.value) return
   emit('update:modelValue', false)
   selectedOrder.value = null
   detailError.value = ''
@@ -617,6 +698,7 @@ watch(
       resetRefundForm()
       resetManualRefundForm()
       resetManualConfirmForm()
+      loadPendingRefund(newOrder)
       fetchOrderDetail(newOrder.id)
     }
   }
@@ -630,6 +712,7 @@ watch(
       resetRefundForm()
       resetManualRefundForm()
       resetManualConfirmForm()
+      loadPendingRefund(props.order)
       fetchOrderDetail(props.order.id)
     }
     if (!open) {
@@ -1200,6 +1283,12 @@ watch(
 
           <div v-if="shouldShowRefundCard(selectedOrder)" class="rounded-xl border border-border bg-muted/20 p-4">
             <h3 class="text-sm font-semibold text-foreground mb-3">{{ t('admin.orders.refundCardTitle') }}</h3>
+            <div v-if="refundStorageError" role="alert" class="mb-3 text-sm text-destructive">
+              {{ t('admin.orders.refundStorageError') }}
+            </div>
+            <div v-else-if="pendingRefund" role="status" class="mb-3 text-sm text-muted-foreground">
+              {{ pendingRefund.orderId === selectedOrder?.id ? t('admin.orders.refundPending') : t('admin.orders.refundPendingOther', { id: pendingRefund.orderId }) }}
+            </div>
             <div class="mb-3 text-xs text-muted-foreground">
               {{ t('admin.orders.refundableAmount') }}：{{ refundableAmountDisplay(selectedOrder) }}
             </div>
@@ -1209,6 +1298,7 @@ watch(
                 type="button"
                 class="rounded-md px-3 py-1.5 text-xs transition-colors"
                 :class="refundTab === 'wallet' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
+                :disabled="!!pendingRefund || refundStorageError"
                 @click="refundTab = 'wallet'"
               >
                 {{ t('admin.orders.refundTabWallet') }}
@@ -1217,6 +1307,7 @@ watch(
                 type="button"
                 class="rounded-md px-3 py-1.5 text-xs transition-colors"
                 :class="refundTab === 'manual' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
+                :disabled="!!pendingRefund || refundStorageError"
                 @click="refundTab = 'manual'"
               >
                 {{ t('admin.orders.refundTabManual') }}
@@ -1232,18 +1323,18 @@ watch(
                 class="min-w-0"
                 v-model="refundForm.amount"
                 :placeholder="t('admin.orders.refundAmountPlaceholder')"
-                :disabled="refundSubmitting || !canRefundToWallet(selectedOrder)"
+                :disabled="refundSubmitting || !!pendingRefund || refundStorageError || !canRefundToWallet(selectedOrder)"
               />
               <Input
                 class="min-w-0"
                 v-model="refundForm.remark"
                 :placeholder="t('admin.orders.refundRemarkPlaceholder')"
-                :disabled="refundSubmitting || !canRefundToWallet(selectedOrder)"
+                :disabled="refundSubmitting || !!pendingRefund || refundStorageError || !canRefundToWallet(selectedOrder)"
               />
               <Button
                 class="w-full md:w-auto"
                 type="submit"
-                :disabled="refundSubmitting || !canRefundToWallet(selectedOrder)"
+                :disabled="refundSubmitting || refundBlocked(selectedOrder, 'wallet') || (!isPendingRefund(selectedOrder, 'wallet') && !canRefundToWallet(selectedOrder))"
               >
                 {{ refundSubmitting ? t('admin.orders.refunding') : t('admin.orders.refundSubmit') }}
               </Button>
@@ -1258,18 +1349,18 @@ watch(
                   class="min-w-0"
                   v-model="manualRefundForm.amount"
                   :placeholder="t('admin.orders.refundAmountPlaceholder')"
-                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                  :disabled="manualRefundSubmitting || !!pendingRefund || refundStorageError || !canManualRefund(selectedOrder)"
                 />
                 <Input
                   class="min-w-0"
                   v-model="manualRefundForm.reason"
                   :placeholder="t('admin.orders.manualRefundReasonPlaceholder')"
-                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                  :disabled="manualRefundSubmitting || !!pendingRefund || refundStorageError || !canManualRefund(selectedOrder)"
                 />
                 <Button
                   class="w-full md:w-auto"
                   type="submit"
-                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                  :disabled="manualRefundSubmitting || refundBlocked(selectedOrder, 'manual') || (!isPendingRefund(selectedOrder, 'manual') && !canManualRefund(selectedOrder))"
                 >
                   {{ manualRefundSubmitting ? t('admin.orders.refunding') : t('admin.orders.manualRefundSubmit') }}
                 </Button>
@@ -1278,7 +1369,7 @@ watch(
                 <Checkbox
                   v-model="manualRefundForm.paymentFeeRefunded"
                   class="mt-0.5"
-                  :disabled="manualRefundSubmitting || !canManualRefund(selectedOrder)"
+                  :disabled="manualRefundSubmitting || !!pendingRefund || refundStorageError || !canManualRefund(selectedOrder)"
                 />
                 <span class="space-y-0.5">
                   <span class="block text-sm font-medium text-foreground">{{ t('admin.orders.paymentFeeRefunded') }}</span>
@@ -1287,13 +1378,13 @@ watch(
               </label>
             </form>
             <div
-              v-if="refundTab === 'wallet' && canSelectWalletRefundTab(selectedOrder) && !canRefundToWallet(selectedOrder)"
+              v-if="refundTab === 'wallet' && canSelectWalletRefundTab(selectedOrder) && !canRefundToWallet(selectedOrder) && !isPendingRefund(selectedOrder, 'wallet')"
               class="mt-3 text-xs text-muted-foreground"
             >
               {{ t('admin.orders.refundNoRemaining') }}
             </div>
             <div
-              v-if="(refundTab !== 'wallet' || !canSelectWalletRefundTab(selectedOrder)) && !canManualRefund(selectedOrder)"
+              v-if="(refundTab !== 'wallet' || !canSelectWalletRefundTab(selectedOrder)) && !canManualRefund(selectedOrder) && !isPendingRefund(selectedOrder, 'manual')"
               class="mt-3 text-xs text-muted-foreground"
             >
               {{ t('admin.orders.refundNoRemaining') }}

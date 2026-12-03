@@ -12,26 +12,35 @@
         <span>{{ t('guestOrders.savedHint', { email: savedAuth.email || '-' }) }}</span>
         <button type="button" class="text-[12.5px] text-muted-foreground transition-colors hover:text-primary" @click="clearSaved">{{ t('guestOrders.clearSaved') }}</button>
       </div>
-      <div class="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]">
-        <Input v-model="email" type="email" class="h-11" :placeholder="t('guestOrders.emailPlaceholder')" />
-        <Input v-model="orderPassword" type="password" class="h-11" :placeholder="t('guestOrders.passwordPlaceholder')" />
-        <Input v-model="orderNo" type="text" class="h-11" :placeholder="t('guestOrders.orderNoPlaceholder')" />
-        <Button type="button" class="h-11 rounded-full" :disabled="loading" @click="handleSearch">
+      <form class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]" @submit.prevent="handleSearch">
+        <label class="grid gap-1.5 text-sm font-medium">
+          {{ t('guestOrders.emailPlaceholder') }}
+          <Input v-model="email" type="email" aria-required="true" autocomplete="section-guest-order email" class="h-11" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          {{ t('guestOrders.passwordPlaceholder') }}
+          <Input v-model="orderPassword" type="password" aria-required="true" autocomplete="section-guest-order current-password" class="h-11" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          {{ t('guestOrders.orderNoPlaceholder') }}
+          <Input v-model="orderNo" type="text" class="h-11" />
+        </label>
+        <Button type="submit" class="h-11 rounded-full" :disabled="loading">
           <Search /> {{ loading ? t('guestOrders.searching') : t('guestOrders.search') }}
         </Button>
-      </div>
+      </form>
       <p class="mt-3 text-[13px] text-muted-foreground">{{ t('guestOrders.tip') }}</p>
       <div v-if="error" class="mt-3.5 rounded-sm bg-destructive/10 px-3 py-2.5 text-[13px] font-semibold text-destructive">{{ error }}</div>
     </div>
 
     <!-- 空态 -->
-    <div v-if="orders.length === 0 && !loading" class="flex flex-col items-center gap-3 rounded-xl border border-dashed py-16 text-center text-muted-foreground">
+    <div v-if="orders.length === 0 && !loading && emptyMessage" class="flex flex-col items-center gap-3 rounded-xl border border-dashed py-16 text-center text-muted-foreground">
       <ClipboardList class="h-10 w-10 opacity-60" />
       <p>{{ emptyMessage }}</p>
     </div>
 
     <!-- 列表 -->
-    <div v-else class="grid gap-3.5">
+    <div v-else-if="orders.length > 0" class="grid gap-3.5">
       <div v-for="order in orders" :key="order.order_no" class="flex flex-wrap items-center justify-between gap-4 rounded-lg border bg-card px-5 py-[18px] transition hover:-translate-y-0.5 hover:border-hairline-strong hover:shadow-[var(--shadow)]">
         <div class="grid min-w-0 gap-1.5">
           <div class="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{{ t('orders.orderNo') }}：{{ order.order_no }}</div>

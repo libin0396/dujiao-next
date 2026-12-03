@@ -4,6 +4,8 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root { --dj-home-main-ready: 1; }
+
 /*
  * Theme tokens mapped to CSS variables.
  * Uses `inline` so utilities emit var(--ui-*) directly — dark mode

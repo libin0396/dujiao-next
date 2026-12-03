@@ -1,6 +1,9 @@
 package consumer
 
 import (
+	"sync"
+	"time"
+
 	"github.com/dujiao-next/internal/app/container"
 	"github.com/dujiao-next/internal/logger"
 	"github.com/dujiao-next/internal/queue"
@@ -16,6 +19,10 @@ type Consumer struct {
 	*container.Container
 	orderReader orderReader
 	emailSender orderStatusEmailSender
+
+	autoFulfillmentRecoveryMu sync.Mutex
+	autoFulfillmentAfterID    uint
+	autoFulfillmentCutoff     time.Time
 }
 
 // orderStatusEmailSender 为订单及充值退款通知提供状态邮件发送能力。
@@ -62,6 +69,7 @@ func (c *Consumer) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(queue.TaskOrderStatusEmail, withPanicRecovery(queue.TaskOrderStatusEmail, c.handleOrderStatusEmail))
 	mux.HandleFunc(queue.TaskWalletRechargeRefundEmail, withPanicRecovery(queue.TaskWalletRechargeRefundEmail, c.handleWalletRechargeRefundEmail))
 	mux.HandleFunc(queue.TaskOrderAutoFulfill, withPanicRecovery(queue.TaskOrderAutoFulfill, c.handleOrderAutoFulfill))
+	mux.HandleFunc(queue.TaskOrderAutoFulfillmentRecovery, withPanicRecovery(queue.TaskOrderAutoFulfillmentRecovery, c.handleAutoFulfillmentRecovery))
 	mux.HandleFunc(queue.TaskOrderTimeoutCancel, withPanicRecovery(queue.TaskOrderTimeoutCancel, c.handleOrderTimeoutCancel))
 	mux.HandleFunc(queue.TaskWalletRechargeExpire, withPanicRecovery(queue.TaskWalletRechargeExpire, c.handleWalletRechargeExpire))
 	mux.HandleFunc(queue.TaskNotificationDispatch, withPanicRecovery(queue.TaskNotificationDispatch, c.handleNotificationDispatch))

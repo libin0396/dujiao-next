@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"context"
 	"time"
 
 	"github.com/dujiao-next/internal/shared/money"
@@ -12,9 +13,11 @@ import (
 	couponcontract "github.com/dujiao-next/internal/modules/coupon/contract"
 	fulfillmentcontract "github.com/dujiao-next/internal/modules/fulfillment/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	resellerdomain "github.com/dujiao-next/internal/modules/reseller/domain"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
+	"github.com/dujiao-next/internal/shared/jsonmap"
 )
 
 // Store 是订单应用层所需的完整持久化端口。
@@ -23,6 +26,7 @@ type Store interface {
 	Create(order *orderdomain.Order, items []orderdomain.OrderItem) error
 	GetByID(id uint) (*orderdomain.Order, error)
 	GetByIDs(ids []uint) ([]orderdomain.Order, error)
+	ListPaidAutoFulfillmentIDs(ctx context.Context, afterID uint, cutoff time.Time, limit int) ([]uint, error)
 	ResolveReceiverEmailByOrderID(orderID uint) (string, error)
 	GetByIDAndUser(id uint, userID uint) (*orderdomain.Order, error)
 	GetByOrderNoAndUser(orderNo string, userID uint) (*orderdomain.Order, error)
@@ -60,6 +64,7 @@ type Store interface {
 	CreateRefundRecord(record *orderdomain.OrderRefundRecord) error
 	ApplyOrderRefund(userID uint, amount decimal.Decimal) error
 	GetRefundRecordByID(id uint) (*orderdomain.OrderRefundRecord, error)
+	GetRefundRecordByRequestID(orderID uint, requestID string) (*orderdomain.OrderRefundRecord, error)
 	GetRefundRecordByIDForUpdate(id uint) (*orderdomain.OrderRefundRecord, error)
 	UpdateRefundRecordPaymentFee(id uint, refunded bool, amount money.Amount, updatedAt time.Time) error
 	ListRefundRecordsByOrderIDs(orderIDs []uint) ([]orderdomain.OrderRefundRecord, error)
@@ -87,5 +92,13 @@ type Transaction interface {
 	Affiliates() affiliatecontract.Store
 	ResellerOrders() ResellerOrderStore
 	ResellerAccounting() resellercontract.AccountingLedgerStore
+	ListAlipayCloseAttempts(orderIDs []uint) ([]AlipayCloseAttempt, error)
+	ConfirmAlipayAttemptClosed(paymentID uint, closedAt time.Time) error
 	ExpirePendingPaymentsByOrderIDs(orderIDs []uint, expiredAt time.Time) (int64, error)
+}
+
+type AlipayCloseAttempt struct {
+	paymentdomain.Payment `gorm:"embedded"`
+	LocalOrderNo          string
+	ChannelConfig         jsonmap.JSON `gorm:"type:json"`
 }

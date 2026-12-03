@@ -734,17 +734,20 @@ onMounted(() => {
   }
   window.addEventListener('resize', handleResize)
 
-  // Fetch app version and site URL
+  // Fetch public site branding and load the build version from the private API.
   adminAPI.getPublicConfig().then((res) => {
     const payload = res.data?.data
     applySiteIcon(payload?.brand?.site_icon)
-    const ver = payload?.app_version
-    if (typeof ver === 'string') {
-      appVersion.value = ver
-    }
     const url = payload?.brand?.site_url
     if (typeof url === 'string' && url) {
       siteUrl.value = url
+    }
+  }).catch(() => {})
+
+  adminAPI.getUpdateCapability().then((res) => {
+    const ver = res.data?.data?.app_version
+    if (typeof ver === 'string') {
+      appVersion.value = ver
     }
   }).catch(() => {})
 })

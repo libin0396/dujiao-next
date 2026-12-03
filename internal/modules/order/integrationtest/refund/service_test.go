@@ -500,7 +500,8 @@ type orderManualRefundMixedChildrenFixture struct {
 	refundAmount         decimal.Decimal
 	remark               string
 	expectedParentStatus string
-	expectedChildStatus  string
+	expectedManualStatus string
+	expectedAutoStatus   string
 }
 
 func assertOrderManualRefundMixedChildrenStatus(t *testing.T, fixture orderManualRefundMixedChildrenFixture) {
@@ -547,8 +548,8 @@ func assertOrderManualRefundMixedChildrenStatus(t *testing.T, fixture orderManua
 	if updatedOrder == nil || updatedOrder.Status != fixture.expectedParentStatus {
 		t.Fatalf("expected parent %s, got %+v", fixture.expectedParentStatus, updatedOrder)
 	}
-	assertOrderRefundOrderStatus(t, db, manualChild.ID, "manual child", fixture.expectedChildStatus)
-	assertOrderRefundOrderStatus(t, db, autoChild.ID, "auto child", fixture.expectedChildStatus)
+	assertOrderRefundOrderStatus(t, db, manualChild.ID, "manual child", fixture.expectedManualStatus)
+	assertOrderRefundOrderStatus(t, db, autoChild.ID, "auto child", fixture.expectedAutoStatus)
 }
 
 func assertOrderRefundOrderStatus(t *testing.T, db *gorm.DB, orderID uint, label, expected string) {
@@ -569,7 +570,8 @@ func TestOrderRefundServiceAdminManualRefundParentPartialMixedChildrenStatus(t *
 		refundAmount:         decimal.NewFromInt(20),
 		remark:               "manual mixed partial refund",
 		expectedParentStatus: constants.OrderStatusPartiallyRefunded,
-		expectedChildStatus:  constants.OrderStatusPartiallyRefunded,
+		expectedManualStatus: constants.OrderStatusPaid,
+		expectedAutoStatus:   constants.OrderStatusCompleted,
 	})
 }
 
@@ -580,7 +582,8 @@ func TestOrderRefundServiceAdminManualRefundParentFullMixedChildrenStatus(t *tes
 		refundAmount:         decimal.NewFromInt(100),
 		remark:               "manual mixed full refund",
 		expectedParentStatus: constants.OrderStatusRefunded,
-		expectedChildStatus:  constants.OrderStatusRefunded,
+		expectedManualStatus: constants.OrderStatusRefunded,
+		expectedAutoStatus:   constants.OrderStatusRefunded,
 	})
 }
 
