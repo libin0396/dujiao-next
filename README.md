@@ -181,6 +181,9 @@ at `tls/cloudflare-origin-pull.pem`. Enable Full (strict) and Global Authenticat
 Origin Pulls in Cloudflare. Global Origin Pulls verify Cloudflare's network with
 a shared client certificate. Keep the origin private key on the server.
 
+Administrators can sign in at `https://<SHOP_PUBLIC_HOST><WEB_ADMIN_PATH>/login`
+through the proxied hostname. Assign the built-in `operations` role to catalog staff.
+
 Build the patched Caddy image for the Linux amd64 host before starting Compose.
 The lockfiles under `deploy/caddy` pin the security updates for Caddy v2.11.9.
 

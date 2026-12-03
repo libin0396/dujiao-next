@@ -21,14 +21,11 @@
 
 	@publicLogin {
 		method POST
-		path /api/v1/auth/login /api/v1/auth/login/
+		path /api/v1/auth/login /api/v1/auth/login/ /api/v1/admin/login /api/v1/admin/login/
 	}
 	request_body @publicLogin {
 		max_size 16KiB
 	}
-
-	@admin path {$WEB_ADMIN_PATH} {$WEB_ADMIN_PATH}/* /api/v1/admin /api/v1/admin/*
-	respond @admin 404
 
 	@callbackWithoutPost {
 		path /api/v1/payments/callback
